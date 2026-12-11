@@ -23,6 +23,8 @@ jobs:
           channel: stable
       - name: Flutter version
         run: flutter --version
+      - name: Generate Web and Windows runners
+        run: flutter create --platforms=web,windows .
       - name: Get dependencies
         run: flutter pub get
       - name: Analyze
