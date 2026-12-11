@@ -275,7 +275,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
   }
 
-  void startIncoming({bool auto = false}) {
+  void startIncoming() {
     if (!mounted) return;
     setState(() {
       callState = CallState.incoming;
@@ -328,7 +328,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         speak("Ты три раза отклонил! Теперь я злой!", scary: true);
         scaryRetryTimer?.cancel();
         scaryRetryTimer = Timer(Duration(milliseconds: 800), () {
-          if (mounted && callState == CallState.incoming) startIncoming(auto: true);
+          if (mounted && callState == CallState.incoming) startIncoming();
         });
         rejectCount = 0;
         return;
