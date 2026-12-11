@@ -40,6 +40,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - name: Generate Windows runner
+        run: flutter create --platforms=web,windows .
       - name: Get dependencies
         run: flutter pub get
       - name: Build Windows
