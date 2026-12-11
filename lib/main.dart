@@ -1,6 +1,5 @@
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -63,6 +62,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Timer? incomingTimer;
   Timer? talkTimer;
   Timer? phraseTimer;
+  Timer? stateResetTimer;
+  Timer? scaryRetryTimer;
+  Timer? glitchTimer;
+  bool _cameraInitializing = false;
+  bool _recordingBusy = false;
   int seconds = 0;
   
   late FlutterTts tts;
@@ -110,7 +114,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     ringtonePlayer = AudioPlayer();
     pulseController = AnimationController(vsync: this, duration: Duration(milliseconds: 1000))..repeat(reverse: true);
     shakeController = AnimationController(vsync: this, duration: Duration(milliseconds: 120));
-    initCamera();
   }
 
   Future<void> initTts() async {
@@ -121,16 +124,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Future<void> initCamera() async {
+    if (!mounted || _cameraInitializing) return;
+    if (cameraController?.value.isInitialized == true) return;
+    _cameraInitializing = true;
+    try {
     await Permission.camera.request();
     if (globalCameras.isEmpty) {
       try {
         globalCameras = await availableCameras();
       } catch (e) {
-        print("Camera init failed: $e");
+        debugPrint("Camera init failed: $e");
         return;
       }
     }
-    if (globalCameras.isEmpty) return;
+    if (globalCameras.isEmpty || !mounted) return;
     // выбираем фронталку
     var cam = globalCameras.firstWhere((c) => c.lensDirection == CameraLensDirection.front, orElse: () => globalCameras.first);
     cameraController = CameraController(cam, ResolutionPreset.medium, enableAudio: false);
@@ -138,25 +145,42 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       await cameraController!.initialize();
       if (mounted) setState(() {});
     } catch (e) {
-      print("Camera controller init failed: $e");
+      debugPrint("Camera controller init failed: $e");
+      await cameraController?.dispose();
+      cameraController = null;
+    }
+    } finally {
+      _cameraInitializing = false;
     }
   }
 
   Future<void> flipCamera() async {
-    if (globalCameras.length < 2) return;
+    if (!mounted || _cameraInitializing || globalCameras.length < 2) return;
+    _cameraInitializing = true;
     isFrontCamera = !isFrontCamera;
     var direction = isFrontCamera ? CameraLensDirection.front : CameraLensDirection.back;
     var cam = globalCameras.firstWhere((c) => c.lensDirection == direction, orElse: () => globalCameras.first);
-    await cameraController?.dispose();
-    cameraController = CameraController(cam, ResolutionPreset.medium, enableAudio: false);
-    await cameraController!.initialize();
-    setState(() {});
+    try {
+      await cameraController?.dispose();
+      if (!mounted) return;
+      cameraController = CameraController(cam, ResolutionPreset.medium, enableAudio: false);
+      await cameraController!.initialize();
+      if (mounted) setState(() {});
+    } catch (e) {
+      debugPrint("Camera switch failed: $e");
+    } finally {
+      _cameraInitializing = false;
+    }
   }
 
   Future<void> toggleRecording() async {
+    if (!mounted || _recordingBusy) return;
+    _recordingBusy = true;
+    try {
     if (isRecording) {
       // стоп
       var path = await audioRecorder.stop();
+      if (!mounted) return;
       setState(() {
         isRecording = false;
         recordingPath = path;
@@ -169,8 +193,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         var dir = await getTemporaryDirectory();
         var path = "${dir.path}/john_pork_${DateTime.now().millisecondsSinceEpoch}.m4a";
         await audioRecorder.start(RecordConfig(), path: path);
-        setState(() => isRecording = true);
+        if (mounted) setState(() => isRecording = true);
       }
+    }
+    } catch (e) {
+      debugPrint("Recording operation failed: $e");
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Ошибка записи: $e")));
+      }
+    } finally {
+      _recordingBusy = false;
     }
   }
 
@@ -196,13 +228,22 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       seconds = 0;
       phraseIndex = 0;
     });
+    if (callType == CallType.video) initCamera();
+    talkTimer?.cancel();
+    phraseTimer?.cancel();
     talkTimer = Timer.periodic(Duration(seconds: 1), (t) {
+      if (!mounted) { t.cancel(); return; }
       setState(() => seconds++);
       if (scaryMode && seconds == 12) triggerGlitch();
     });
     await Future.delayed(Duration(milliseconds: 600));
+    if (!mounted || callState != CallState.active) return;
     speakNext();
-    phraseTimer = Timer.periodic(Duration(seconds: 4), (t) => speakNext());
+    phraseTimer?.cancel();
+    phraseTimer = Timer.periodic(Duration(seconds: 4), (t) {
+      if (!mounted || callState != CallState.active) { t.cancel(); return; }
+      speakNext();
+    });
   }
 
   void declineCall() {
@@ -216,13 +257,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         scaryMode = true;
         currentPhrase = "ТЫ 3 РАЗА ОТКЛОНИЛ! ТЕПЕРЬ Я ЗЛОЙ";
         speak("Ты три раза отклонил! Теперь я злой!", scary: true);
-        Future.delayed(Duration(milliseconds: 800), () => startIncoming(auto: true));
+        scaryRetryTimer?.cancel();
+        scaryRetryTimer = Timer(Duration(milliseconds: 800), () {
+          if (mounted && callState == CallState.incoming) startIncoming(auto: true);
+        });
         rejectCount = 0;
         return;
       }
       callState = CallState.ended;
     });
-    Future.delayed(Duration(seconds: 2), () => setState(() => callState = CallState.idle));
+    stateResetTimer?.cancel();
+    stateResetTimer = Timer(Duration(seconds: 2), () {
+      if (mounted && callState == CallState.ended) setState(() => callState = CallState.idle);
+    });
   }
 
   void endCall() {
@@ -234,16 +281,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       callState = CallState.ended;
       isGlitching = false;
     });
-    Future.delayed(Duration(seconds: 2), () => setState(() => callState = CallState.idle));
+    stateResetTimer?.cancel();
+    stateResetTimer = Timer(Duration(seconds: 2), () {
+      if (mounted && callState == CallState.ended) setState(() => callState = CallState.idle);
+    });
   }
 
   void triggerGlitch() {
     setState(() => isGlitching = true);
     shakeController.repeat(reverse: true);
     speak("Я ВИЖУ ТЕБЯ! ПОЧЕМУ ТЫ НЕ ОТВЕТИЛ В ПРОШЛЫЙ РАЗ?", scary: true);
-    Future.delayed(Duration(seconds: 3), () {
+    glitchTimer?.cancel();
+    glitchTimer = Timer(Duration(seconds: 3), () {
       if (mounted) setState(() => isGlitching = false);
-      shakeController.stop();
+      if (mounted) shakeController.stop();
     });
   }
 
@@ -254,6 +305,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
     String phrase = list[phraseIndex % list.length];
     phraseIndex++;
+    if (!mounted || callState != CallState.active) return;
     setState(() => currentPhrase = phrase);
     await speak(phrase);
   }
@@ -269,13 +321,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   @override
   void dispose() {
-    pulseController.dispose();
-    shakeController.dispose();
     incomingTimer?.cancel();
     talkTimer?.cancel();
     phraseTimer?.cancel();
+    stateResetTimer?.cancel();
+    scaryRetryTimer?.cancel();
+    glitchTimer?.cancel();
+    pulseController.dispose();
+    shakeController.dispose();
     cameraController?.dispose();
     tts.stop();
+    ringtonePlayer.dispose();
+    audioRecorder.dispose();
     super.dispose();
   }
 
