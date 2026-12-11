@@ -15,22 +15,9 @@ import 'package:record/record.dart';
 
 List<CameraDescription> globalCameras = [];
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  try {
-    globalCameras = await availableCamerasFunc();
-  } catch (e) {
-    print("No cameras: $e");
-  }
   runApp(JohnPorkApp());
-}
-
-Future<List<CameraDescription>> availableCamerasFunc() async {
-  try {
-    return await availableCameras();
-  } catch (_) {
-    return [];
-  }
 }
 
 class JohnPorkApp extends StatelessWidget {
@@ -102,29 +89,43 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Future<void> initCamera() async {
     if (!mounted || _cameraInitializing) return;
     if (cameraController?.value.isInitialized == true) return;
+
     _cameraInitializing = true;
+    CameraController? controller;
     try {
-    await Permission.camera.request();
-    if (globalCameras.isEmpty) {
-      try {
-        globalCameras = await availableCameras();
-      } catch (e) {
-        debugPrint("Camera init failed: $e");
-        return;
+      // Enumerate cameras only when a video call is accepted.
+      globalCameras = await availableCameras();
+      if (!mounted || globalCameras.isEmpty) return;
+
+      final camera = globalCameras.firstWhere(
+        (item) => item.lensDirection == CameraLensDirection.front,
+        orElse: () => globalCameras.first,
+      );
+      controller = CameraController(
+        camera,
+        ResolutionPreset.medium,
+        enableAudio: false,
+      );
+      cameraController = controller;
+      await controller.initialize();
+
+      if (mounted) {
+        setState(() {});
+      } else {
+        await controller.dispose();
+        if (identical(cameraController, controller)) {
+          cameraController = null;
+        }
       }
-    }
-    if (globalCameras.isEmpty || !mounted) return;
-    // выбираем фронталку
-    var cam = globalCameras.firstWhere((c) => c.lensDirection == CameraLensDirection.front, orElse: () => globalCameras.first);
-    cameraController = CameraController(cam, ResolutionPreset.medium, enableAudio: false);
-    try {
-      await cameraController!.initialize();
-      if (mounted) setState(() {});
-    } catch (e) {
-      debugPrint("Camera controller init failed: $e");
-      await cameraController?.dispose();
-      cameraController = null;
-    }
+    } catch (error, stackTrace) {
+      debugPrint("Camera init failed: $error");
+      debugPrintStack(stackTrace: stackTrace);
+      if (controller != null) {
+        await controller.dispose();
+      }
+      if (identical(cameraController, controller)) {
+        cameraController = null;
+      }
     } finally {
       _cameraInitializing = false;
     }
@@ -183,6 +184,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   void startIncoming({bool auto = false}) {
+    if (!mounted) return;
     setState(() {
       callState = CallState.incoming;
       currentPhrase = "";
@@ -196,7 +198,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
   }
 
-  void acceptCall() async {
+  Future<void> acceptCall() async {
+    if (!mounted || callState != CallState.incoming) return;
     incomingTimer?.cancel();
     ringtonePlayer.stop();
     setState(() {
@@ -248,15 +251,33 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     });
   }
 
-  void endCall() {
+  bool _endingCall = false;
+
+  Future<void> endCall() async {
+    if (!mounted || _endingCall || callState != CallState.active) return;
+    _endingCall = true;
     talkTimer?.cancel();
     phraseTimer?.cancel();
-    tts.stop();
-    if (isRecording) toggleRecording();
+    incomingTimer?.cancel();
+    try {
+      await tts.stop();
+      if (isRecording) {
+        await toggleRecording();
+      }
+      final controller = cameraController;
+      cameraController = null;
+      if (controller != null) {
+        await controller.dispose();
+      }
+    } catch (error) {
+      debugPrint("Call cleanup failed: $error");
+    }
+    if (!mounted) return;
     setState(() {
       callState = CallState.ended;
       isGlitching = false;
     });
+    _endingCall = false;
     stateResetTimer?.cancel();
     stateResetTimer = Timer(Duration(seconds: 2), () {
       if (mounted && callState == CallState.ended) setState(() => callState = CallState.idle);
@@ -305,10 +326,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     glitchTimer?.cancel();
     pulseController.dispose();
     shakeController.dispose();
-    cameraController?.dispose();
-    tts.stop();
-    ringtonePlayer.dispose();
-    audioRecorder.dispose();
+    final controller = cameraController;
+    cameraController = null;
+    if (controller != null) unawaited(controller.dispose());
+    unawaited(tts.stop());
+    unawaited(ringtonePlayer.dispose());
+    unawaited(audioRecorder.dispose());
     super.dispose();
   }
 
