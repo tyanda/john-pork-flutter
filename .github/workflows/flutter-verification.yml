@@ -28,6 +28,8 @@ jobs:
         run: flutter pub get
       - name: Analyze
         run: flutter analyze
+      - name: Run tests
+        run: flutter test
       - name: Build Web
         run: flutter build web --release
 
@@ -46,5 +48,7 @@ jobs:
         run: flutter create --platforms=windows .
       - name: Get dependencies
         run: flutter pub get
+      - name: Run tests
+        run: flutter test
       - name: Build Windows
         run: flutter build windows --release
