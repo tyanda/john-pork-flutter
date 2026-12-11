@@ -13,8 +13,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:record/record.dart';
 
-List<CameraDescription> globalCameras = [];
-
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const JohnPorkApp());
@@ -42,7 +40,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
+class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, WidgetsBindingObserver {
   CallType callType = CallType.video;
   CallState callState = CallState.idle;
   bool scaryMode = false;
@@ -58,6 +56,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Timer? glitchTimer;
   bool _cameraInitializing = false;
   bool _recordingBusy = false;
+  List<CameraDescription> _cameras = [];
+  bool _cameraWasActiveBeforePause = false;
+  bool _recordingWasActiveBeforePause = false;
+  bool _pendingRecordingNotice = false;
+  int _phraseLoopGeneration = 0;
   int _speechRequestId = 0;
   Future<void> _speechQueue = Future<void>.value();
   int seconds = 0;
@@ -78,6 +81,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     tts = FlutterTts();
     initTts();
     ringtonePlayer = AudioPlayer();
@@ -91,6 +95,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       await tts.setPitch(0.7);
       await tts.setSpeechRate(0.9);
       await tts.setVolume(1.0);
+      await tts.awaitSpeakCompletion(true);
     } catch (error, stackTrace) {
       debugPrint("TTS initialization failed: $error");
       debugPrintStack(stackTrace: stackTrace);
@@ -123,12 +128,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     CameraController? controller;
     try {
       // Enumerate cameras only when a video call is accepted.
-      globalCameras = await availableCameras();
-      if (!mounted || globalCameras.isEmpty) return;
+      _cameras = await availableCameras();
+      if (!mounted || _cameras.isEmpty) return;
 
-      final camera = globalCameras.firstWhere(
+      final camera = _cameras.firstWhere(
         (item) => item.lensDirection == CameraLensDirection.front,
-        orElse: () => globalCameras.first,
+        orElse: () => _cameras.first,
       );
       controller = CameraController(
         camera,
@@ -161,15 +166,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Future<void> flipCamera() async {
-    if (!mounted || _cameraInitializing || globalCameras.length < 2) return;
+    if (!mounted || _cameraInitializing || _cameras.length < 2) return;
 
     _cameraInitializing = true;
     final nextDirection = isFrontCamera
         ? CameraLensDirection.back
         : CameraLensDirection.front;
-    final nextCamera = globalCameras.firstWhere(
+    final nextCamera = _cameras.firstWhere(
       (camera) => camera.lensDirection == nextDirection,
-      orElse: () => globalCameras.first,
+      orElse: () => _cameras.first,
     );
 
     final previousController = cameraController;
@@ -222,9 +227,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _recordingBusy = true;
     try {
       final permission = await Permission.microphone.request();
-      if (!permission.isGranted) return;
+      if (!mounted || !permission.isGranted) return;
 
       final directory = await getTemporaryDirectory();
+      if (!mounted) return;
       final path =
           "${directory.path}/john_pork_${DateTime.now().millisecondsSinceEpoch}.m4a";
       await audioRecorder.start(RecordConfig(), path: path);
@@ -242,7 +248,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }
   }
 
-  Future<void> _stopRecording() async {
+  Future<void> _stopRecording({bool showSnackBar = true}) async {
     while (_recordingBusy) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
       if (!mounted) return;
@@ -258,9 +264,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         recordingPath = path ?? recordingPath;
       });
       if (path != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Запись сохранена: $path")),
-        );
+        recordingPath = path;
+        if (showSnackBar) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text("Запись сохранена: $path")),
+          );
+        } else {
+          _pendingRecordingNotice = true;
+        }
       }
     } catch (error, stackTrace) {
       debugPrint("Recording stop failed: $error");
@@ -305,14 +316,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       setState(() => seconds++);
       if (scaryMode && seconds == 12) triggerGlitch();
     });
-    await Future.delayed(Duration(milliseconds: 600));
+    await Future.delayed(const Duration(milliseconds: 600));
     if (!mounted || callState != CallState.active) return;
-    speakNext();
-    phraseTimer?.cancel();
-    phraseTimer = Timer.periodic(Duration(seconds: 4), (t) {
-      if (!mounted || callState != CallState.active) { t.cancel(); return; }
-      speakNext();
-    });
+    _startPhraseLoop();
   }
 
   void declineCall() {
@@ -343,11 +349,36 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   bool _endingCall = false;
 
+  void _startPhraseLoop() {
+    final generation = ++_phraseLoopGeneration;
+    unawaited(_runPhraseLoop(generation));
+  }
+
+  void _stopPhraseLoop() {
+    _phraseLoopGeneration++;
+    phraseTimer?.cancel();
+    phraseTimer = null;
+  }
+
+  Future<void> _runPhraseLoop(int generation) async {
+    while (mounted &&
+        callState == CallState.active &&
+        generation == _phraseLoopGeneration) {
+      await speakNext();
+      if (!mounted ||
+          callState != CallState.active ||
+          generation != _phraseLoopGeneration) {
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+    }
+  }
+
   Future<void> endCall() async {
     if (!mounted || _endingCall || callState != CallState.active) return;
     _endingCall = true;
     talkTimer?.cancel();
-    phraseTimer?.cancel();
+    _stopPhraseLoop();
     incomingTimer?.cancel();
     _speechRequestId++;
 
@@ -408,7 +439,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     }).then((_) async {
       if (!mounted || requestId != _speechRequestId || !voiceEnabled) return;
       try {
-        await tts.stop();
         if (!mounted || requestId != _speechRequestId) return;
         await tts.setPitch(scary ? 0.5 : 0.7);
         await tts.setSpeechRate(scary ? 0.75 : 0.9);
@@ -425,7 +455,115 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.inactive:
+        // Do not destroy resources for a transient system interruption.
+        break;
+      case AppLifecycleState.paused:
+        _handleAppPaused();
+        break;
+      case AppLifecycleState.detached:
+        unawaited(_cleanupForDetach());
+        break;
+      case AppLifecycleState.resumed:
+        unawaited(_handleAppResumed());
+        break;
+      case AppLifecycleState.hidden:
+        // Hidden can precede paused on desktop; keep cleanup idempotent.
+        _handleAppPaused();
+        break;
+    }
+  }
+
+  void _handleAppPaused() {
+    _cameraWasActiveBeforePause =
+        callState == CallState.active &&
+        callType == CallType.video &&
+        cameraController?.value.isInitialized == true;
+    _recordingWasActiveBeforePause = isRecording;
+    talkTimer?.cancel();
+    talkTimer = null;
+    _stopPhraseLoop();
+    incomingTimer?.cancel();
+    _speechRequestId++;
+    unawaited(tts.stop());
+    _safeCancelVibration();
+    if (_recordingWasActiveBeforePause) {
+      unawaited(_stopRecording(showSnackBar: false));
+    }
+    final controller = cameraController;
+    if (controller != null && _cameraWasActiveBeforePause) {
+      if (!kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS)) {
+        unawaited(controller.pausePreview().catchError((Object error) {
+          debugPrint("Camera pause failed: $error");
+        }));
+      } else {
+        cameraController = null;
+        unawaited(controller.dispose());
+      }
+    }
+  }
+
+  Future<void> _handleAppResumed() async {
+    if (!mounted || callState != CallState.active) return;
+    talkTimer?.cancel();
+    talkTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || callState != CallState.active) {
+        timer.cancel();
+        return;
+      }
+      setState(() => seconds++);
+      if (scaryMode && seconds == 12) triggerGlitch();
+    });
+    if (_cameraWasActiveBeforePause && callType == CallType.video) {
+      await initCamera();
+    } else if (cameraController?.value.isInitialized == true &&
+        !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      try {
+        await cameraController!.resumePreview();
+      } catch (error) {
+        debugPrint("Camera resume failed: $error");
+      }
+    }
+    if (!mounted || callState != CallState.active) return;
+    if (_pendingRecordingNotice && recordingPath != null) {
+      _pendingRecordingNotice = false;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Запись сохранена: $recordingPath")),
+      );
+    }
+    if (voiceEnabled && currentPhrase.isNotEmpty) {
+      await speak(currentPhrase);
+    }
+    if (!mounted || callState != CallState.active) return;
+    _startPhraseLoop();
+  }
+
+  Future<void> _cleanupForDetach() async {
+    _stopPhraseLoop();
+    talkTimer?.cancel();
+    incomingTimer?.cancel();
+    _speechRequestId++;
+    try {
+      await tts.stop();
+      await _stopRecording(showSnackBar: false);
+      final controller = cameraController;
+      cameraController = null;
+      if (controller != null) await controller.dispose();
+    } catch (error, stackTrace) {
+      debugPrint("Lifecycle cleanup failed: $error");
+      debugPrintStack(stackTrace: stackTrace);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _speechRequestId++;
     incomingTimer?.cancel();
     talkTimer?.cancel();
