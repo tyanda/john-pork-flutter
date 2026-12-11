@@ -519,6 +519,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   Future<void> _handleAppResumed() async {
     _isAppPaused = false;
     if (!mounted) return;
+    if (callState == CallState.ended) {
+      setState(() => isGlitching = false);
+      shakeController.stop();
+      stateResetTimer?.cancel();
+      stateResetTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted && callState == CallState.ended) {
+          setState(() => callState = CallState.idle);
+        }
+      });
+      return;
+    }
     if (callState == CallState.incoming) {
       incomingTimer?.cancel();
       incomingTimer = Timer(const Duration(seconds: 20), () {
