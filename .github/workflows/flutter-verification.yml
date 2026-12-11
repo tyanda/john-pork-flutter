@@ -21,10 +21,9 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Flutter version
-        run: flutter --version
-      - name: Generate Web and Windows runners
-        run: flutter create --platforms=web,windows .
+          flutter-version: '3.50.2'
+      - name: Generate Web runner
+        run: flutter create --platforms=web .
       - name: Get dependencies
         run: flutter pub get
       - name: Analyze
@@ -37,11 +36,14 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install unzip for Flutter setup
+        run: choco install unzip -y
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.50.2'
       - name: Generate Windows runner
-        run: flutter create --platforms=web,windows .
+        run: flutter create --platforms=windows .
       - name: Get dependencies
         run: flutter pub get
       - name: Build Windows
