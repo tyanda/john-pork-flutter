@@ -1,6 +1,8 @@
 
 import 'dart:async';
 import 'dart:math';
+import 'features/calls/domain/call_models.dart';
+import 'features/calls/data/call_phrases.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -43,8 +45,6 @@ class JohnPorkApp extends StatelessWidget {
   }
 }
 
-enum CallType { audio, video }
-enum CallState { idle, incoming, active, ended }
 
 class HomeScreen extends StatefulWidget {
   @override
@@ -75,30 +75,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   AudioRecorder audioRecorder = AudioRecorder();
   String? recordingPath;
 
-  List<String> phrasesAudio = [
-    "Йоу, это Джон Порк, ты куда пропал?",
-    "Я уже возле твоего дома, выходи быстрее",
-    "Ты чего трубку не берешь, а? Я обиделся",
-    "Слышишь как хрюкаю? Хрю хрю",
-    "Не клади трубку, это важно",
-    "Скинь геолокацию, я заблудился",
-    "Ты помнишь меня? Мы же договаривались",
-    "Бро, я ждал тебя целый день",
-  ];
-  List<String> phrasesVideo = [
-    "О, ты включил камеру! Я тебя вижу, бро",
-    "У меня тут ливень, еду к тебе, смотри",
-    "Покажи где ты сейчас, я подъезжаю",
-    "Йоу, че делаешь? Я в машине застрял",
-    "Видишь дождь за окном? Я уже рядом с тобой",
-    "Включи звук погромче, я тебе кое что скажу",
-    "Ха ха, ты такой смешной на камере",
-  ];
-  List<String> scaryPhrases = [
-    "Я ВИЖУ ТЕБЯ. ПОЧЕМУ ТЫ НЕ ОТВЕТИЛ В ПРОШЛЫЙ РАЗ?",
-    "ТЫ ДУМАЛ Я ШУЧУ? Я УЖЕ ТУТ, ЗА ОКНОМ",
-    "НЕ СМЕЙ КЛАСТЬ ТРУБКУ, Я ЗНАЮ ГДЕ ТЫ ЖИВЕШЬ",
-  ];
   String currentPhrase = "";
   int phraseIndex = 0;
   bool isGlitching = false;
@@ -299,9 +275,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Future<void> speakNext() async {
-    List<String> list = callType == CallType.video ? phrasesVideo : phrasesAudio;
+    List<String> list = callType == CallType.video ? CallPhrases.video : CallPhrases.audio;
     if (scaryMode && seconds > 15 && Random().nextDouble() > 0.6) {
-      list = scaryPhrases;
+      list = CallPhrases.scary;
     }
     String phrase = list[phraseIndex % list.length];
     phraseIndex++;
