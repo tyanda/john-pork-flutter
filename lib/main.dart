@@ -4,7 +4,7 @@ import 'dart:math';
 import 'features/calls/domain/call_models.dart';
 import 'features/calls/data/call_phrases.dart';
 import 'features/calls/data/recording_file_validator.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:vibration/vibration.dart';
