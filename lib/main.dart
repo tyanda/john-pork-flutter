@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math';
 import 'features/calls/domain/call_models.dart';
 import 'features/calls/data/call_phrases.dart';
+import 'features/calls/data/recording_file_validator.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:audioplayers/audioplayers.dart';
@@ -260,11 +261,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     try {
       final path = await audioRecorder.stop();
       if (!mounted) return;
+      final isValidFile = path != null && await isRecordingFileValid(path);
+      if (!mounted) return;
       setState(() {
         isRecording = false;
-        recordingPath = path ?? recordingPath;
+        if (isValidFile) recordingPath = path;
       });
-      if (path != null) {
+      if (path != null && isValidFile) {
         recordingPath = path;
         if (showSnackBar) {
           ScaffoldMessenger.of(context).showSnackBar(
