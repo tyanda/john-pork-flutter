@@ -1,0 +1,437 @@
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+import 'package:flutter/material.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:vibration/vibration.dart';
+import 'package:camera/camera.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:record/record.dart';
+
+List<CameraDescription> globalCameras = [];
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    globalCameras = await availableCamerasFunc();
+  } catch (e) {
+    print("No cameras: $e");
+  }
+  runApp(JohnPorkApp());
+}
+
+Future<List<CameraDescription>> availableCamerasFunc() async {
+  try {
+    return await availableCameras();
+  } catch (_) {
+    return [];
+  }
+}
+
+class JohnPorkApp extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'John Pork Звонит',
+      theme: ThemeData.dark().copyWith(scaffoldBackgroundColor: Colors.black),
+      home: HomeScreen(),
+    );
+  }
+}
+
+enum CallType { audio, video }
+enum CallState { idle, incoming, active, ended }
+
+class HomeScreen extends StatefulWidget {
+  @override
+  _HomeScreenState createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
+  CallType callType = CallType.video;
+  CallState callState = CallState.idle;
+  bool scaryMode = false;
+  bool voiceEnabled = true;
+  bool isFrontCamera = true;
+  bool isRecording = false;
+  int rejectCount = 0;
+  Timer? incomingTimer;
+  Timer? talkTimer;
+  Timer? phraseTimer;
+  int seconds = 0;
+  
+  late FlutterTts tts;
+  late AudioPlayer ringtonePlayer;
+  CameraController? cameraController;
+  AudioRecorder audioRecorder = AudioRecorder();
+  String? recordingPath;
+
+  List<String> phrasesAudio = [
+    "Йоу, это Джон Порк, ты куда пропал?",
+    "Я уже возле твоего дома, выходи быстрее",
+    "Ты чего трубку не берешь, а? Я обиделся",
+    "Слышишь как хрюкаю? Хрю хрю",
+    "Не клади трубку, это важно",
+    "Скинь геолокацию, я заблудился",
+    "Ты помнишь меня? Мы же договаривались",
+    "Бро, я ждал тебя целый день",
+  ];
+  List<String> phrasesVideo = [
+    "О, ты включил камеру! Я тебя вижу, бро",
+    "У меня тут ливень, еду к тебе, смотри",
+    "Покажи где ты сейчас, я подъезжаю",
+    "Йоу, че делаешь? Я в машине застрял",
+    "Видишь дождь за окном? Я уже рядом с тобой",
+    "Включи звук погромче, я тебе кое что скажу",
+    "Ха ха, ты такой смешной на камере",
+  ];
+  List<String> scaryPhrases = [
+    "Я ВИЖУ ТЕБЯ. ПОЧЕМУ ТЫ НЕ ОТВЕТИЛ В ПРОШЛЫЙ РАЗ?",
+    "ТЫ ДУМАЛ Я ШУЧУ? Я УЖЕ ТУТ, ЗА ОКНОМ",
+    "НЕ СМЕЙ КЛАСТЬ ТРУБКУ, Я ЗНАЮ ГДЕ ТЫ ЖИВЕШЬ",
+  ];
+  String currentPhrase = "";
+  int phraseIndex = 0;
+  bool isGlitching = false;
+
+  late AnimationController pulseController;
+  late AnimationController shakeController;
+
+  @override
+  void initState() {
+    super.initState();
+    tts = FlutterTts();
+    initTts();
+    ringtonePlayer = AudioPlayer();
+    pulseController = AnimationController(vsync: this, duration: Duration(milliseconds: 1000))..repeat(reverse: true);
+    shakeController = AnimationController(vsync: this, duration: Duration(milliseconds: 120));
+    initCamera();
+  }
+
+  Future<void> initTts() async {
+    await tts.setLanguage("ru-RU");
+    await tts.setPitch(0.7);
+    await tts.setSpeechRate(0.9);
+    await tts.setVolume(1.0);
+  }
+
+  Future<void> initCamera() async {
+    await Permission.camera.request();
+    if (globalCameras.isEmpty) {
+      try {
+        globalCameras = await availableCameras();
+      } catch (e) {
+        print("Camera init failed: $e");
+        return;
+      }
+    }
+    if (globalCameras.isEmpty) return;
+    // выбираем фронталку
+    var cam = globalCameras.firstWhere((c) => c.lensDirection == CameraLensDirection.front, orElse: () => globalCameras.first);
+    cameraController = CameraController(cam, ResolutionPreset.medium, enableAudio: false);
+    try {
+      await cameraController!.initialize();
+      if (mounted) setState(() {});
+    } catch (e) {
+      print("Camera controller init failed: $e");
+    }
+  }
+
+  Future<void> flipCamera() async {
+    if (globalCameras.length < 2) return;
+    isFrontCamera = !isFrontCamera;
+    var direction = isFrontCamera ? CameraLensDirection.front : CameraLensDirection.back;
+    var cam = globalCameras.firstWhere((c) => c.lensDirection == direction, orElse: () => globalCameras.first);
+    await cameraController?.dispose();
+    cameraController = CameraController(cam, ResolutionPreset.medium, enableAudio: false);
+    await cameraController!.initialize();
+    setState(() {});
+  }
+
+  Future<void> toggleRecording() async {
+    if (isRecording) {
+      // стоп
+      var path = await audioRecorder.stop();
+      setState(() {
+        isRecording = false;
+        recordingPath = path;
+      });
+      if (path != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Запись сохранена: $path")));
+      }
+    } else {
+      if (await Permission.microphone.request().isGranted) {
+        var dir = await getTemporaryDirectory();
+        var path = "${dir.path}/john_pork_${DateTime.now().millisecondsSinceEpoch}.m4a";
+        await audioRecorder.start(RecordConfig(), path: path);
+        setState(() => isRecording = true);
+      }
+    }
+  }
+
+  void startIncoming({bool auto = false}) {
+    setState(() {
+      callState = CallState.incoming;
+      currentPhrase = "";
+    });
+    Vibration.vibrate(pattern: [0, 500, 500]);
+    incomingTimer?.cancel();
+    if (!auto) {
+      incomingTimer = Timer(Duration(seconds: 20), () {
+        if (callState == CallState.incoming) declineCall();
+      });
+    }
+  }
+
+  void acceptCall() async {
+    incomingTimer?.cancel();
+    ringtonePlayer.stop();
+    setState(() {
+      callState = CallState.active;
+      seconds = 0;
+      phraseIndex = 0;
+    });
+    talkTimer = Timer.periodic(Duration(seconds: 1), (t) {
+      setState(() => seconds++);
+      if (scaryMode && seconds == 12) triggerGlitch();
+    });
+    await Future.delayed(Duration(milliseconds: 600));
+    speakNext();
+    phraseTimer = Timer.periodic(Duration(seconds: 4), (t) => speakNext());
+  }
+
+  void declineCall() {
+    incomingTimer?.cancel();
+    ringtonePlayer.stop();
+    Vibration.cancel();
+    setState(() {
+      rejectCount++;
+      if (rejectCount >= 3) {
+        callState = CallState.incoming;
+        scaryMode = true;
+        currentPhrase = "ТЫ 3 РАЗА ОТКЛОНИЛ! ТЕПЕРЬ Я ЗЛОЙ";
+        speak("Ты три раза отклонил! Теперь я злой!", scary: true);
+        Future.delayed(Duration(milliseconds: 800), () => startIncoming(auto: true));
+        rejectCount = 0;
+        return;
+      }
+      callState = CallState.ended;
+    });
+    Future.delayed(Duration(seconds: 2), () => setState(() => callState = CallState.idle));
+  }
+
+  void endCall() {
+    talkTimer?.cancel();
+    phraseTimer?.cancel();
+    tts.stop();
+    if (isRecording) toggleRecording();
+    setState(() {
+      callState = CallState.ended;
+      isGlitching = false;
+    });
+    Future.delayed(Duration(seconds: 2), () => setState(() => callState = CallState.idle));
+  }
+
+  void triggerGlitch() {
+    setState(() => isGlitching = true);
+    shakeController.repeat(reverse: true);
+    speak("Я ВИЖУ ТЕБЯ! ПОЧЕМУ ТЫ НЕ ОТВЕТИЛ В ПРОШЛЫЙ РАЗ?", scary: true);
+    Future.delayed(Duration(seconds: 3), () {
+      if (mounted) setState(() => isGlitching = false);
+      shakeController.stop();
+    });
+  }
+
+  Future<void> speakNext() async {
+    List<String> list = callType == CallType.video ? phrasesVideo : phrasesAudio;
+    if (scaryMode && seconds > 15 && Random().nextDouble() > 0.6) {
+      list = scaryPhrases;
+    }
+    String phrase = list[phraseIndex % list.length];
+    phraseIndex++;
+    setState(() => currentPhrase = phrase);
+    await speak(phrase);
+  }
+
+  Future<void> speak(String text, {bool scary = false}) async {
+    if (!voiceEnabled) return;
+    await tts.stop();
+    await tts.setPitch(scary ? 0.5 : 0.7);
+    await tts.setSpeechRate(scary ? 0.75 : 0.9);
+    await tts.setLanguage("ru-RU");
+    await tts.speak(text);
+  }
+
+  @override
+  void dispose() {
+    pulseController.dispose();
+    shakeController.dispose();
+    incomingTimer?.cancel();
+    talkTimer?.cancel();
+    phraseTimer?.cancel();
+    cameraController?.dispose();
+    tts.stop();
+    super.dispose();
+  }
+
+  String formatTime(int s) {
+    int m = s ~/ 60;
+    int sec = s % 60;
+    return "${m.toString().padLeft(2,'0')}:${sec.toString().padLeft(2,'0')}";
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: AnimatedContainer(
+        duration: Duration(milliseconds: 300),
+        color: isGlitching ? Colors.red.shade900 : Colors.black,
+        child: SafeArea(child: _buildByState()),
+      ),
+    );
+  }
+
+  Widget _buildByState() {
+    switch (callState) {
+      case CallState.idle: return _buildIdle();
+      case CallState.incoming: return _buildIncoming();
+      case CallState.active: return callType == CallType.video ? _buildActiveVideo() : _buildActiveAudio();
+      case CallState.ended: return _buildEnded();
+    }
+  }
+
+  Widget _buildIdle() {
+    return Padding(
+      padding: EdgeInsets.all(24),
+      child: Column(
+        children: [
+          SizedBox(height: 20),
+          Text("JOHN PORK", style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, letterSpacing: 2)),
+          Text("ЗВОНИТ • FLUTTER", style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.pinkAccent)),
+          SizedBox(height: 6),
+          Text("v2.0 с камерой и записью", style: TextStyle(color: Colors.white54, fontSize: 12)),
+          SizedBox(height: 24),
+          Container(
+            padding: EdgeInsets.all(4),
+            decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [
+              Expanded(child: _tabButton("📞 Аудио", CallType.audio)),
+              Expanded(child: _tabButton("📹 Видео", CallType.video)),
+            ]),
+          ),
+          SizedBox(height: 16),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: Image.asset(callType == CallType.video ? "assets/john_pork_video.jpg" : "assets/john_pork_audio.jpg", height: 200, width: double.infinity, fit: BoxFit.cover),
+          ),
+          Spacer(),
+          SizedBox(width: double.infinity, height: 56, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.green, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))), onPressed: () => startIncoming(), child: Text("ЖДАТЬ ЗВОНКА", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)))),
+          SizedBox(height: 10),
+          SizedBox(width: double.infinity, height: 52, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: Colors.white12, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))), onPressed: () { startIncoming(); Future.delayed(Duration(milliseconds: 300), acceptCall); }, child: Text("ПОЗВОНИТЬ САМОМУ"))),
+          SizedBox(height: 16),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            _switchTile("😱 Страшный", scaryMode, (v) => setState(() => scaryMode = v)),
+            _switchTile("🔊 Голос", voiceEnabled, (v) => setState(() => voiceEnabled = v)),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabButton(String label, CallType type) {
+    bool active = callType == type;
+    return GestureDetector(
+      onTap: () => setState(() => callType = type),
+      child: Container(padding: EdgeInsets.symmetric(vertical: 10), decoration: BoxDecoration(color: active ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(8)), child: Center(child: Text(label, style: TextStyle(color: active ? Colors.black : Colors.white, fontWeight: FontWeight.bold, fontSize: 13)))),
+    );
+  }
+
+  Widget _switchTile(String label, bool value, Function(bool) onChanged) {
+    return Row(children: [Text(label, style: TextStyle(fontSize: 12)), SizedBox(width: 6), Switch(value: value, onChanged: onChanged, activeColor: Colors.pinkAccent, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap)]);
+  }
+
+  Widget _buildIncoming() {
+    bool isVideo = callType == CallType.video;
+    return Stack(children: [
+      if (isVideo) Positioned.fill(child: Image.asset("assets/john_pork_video.jpg", fit: BoxFit.cover)),
+      Container(color: Colors.black.withOpacity(isVideo ? 0.3 : 0.85)),
+      Column(children: [
+        SizedBox(height: 60),
+        Text(isVideo ? "FaceTime видео..." : "Входящий вызов...", style: TextStyle(color: Colors.white70)),
+        SizedBox(height: 20),
+        ScaleTransition(scale: Tween(begin: 0.95, end: 1.05).animate(CurvedAnimation(parent: pulseController, curve: Curves.easeInOut)), child: CircleAvatar(radius: 70, backgroundImage: AssetImage(isVideo ? "assets/john_pork_video.jpg" : "assets/john_pork_audio.jpg"))),
+        SizedBox(height: 20),
+        Text("John Pork", style: TextStyle(fontSize: 36, fontWeight: FontWeight.bold)),
+        Text(isVideo ? "FaceTime • +1 (555) PORK-01" : "мобильный", style: TextStyle(color: Colors.white60)),
+        if (isGlitching) Padding(padding: EdgeInsets.all(20), child: Text("ТЫ НЕ ОТВЕТИЛ В ПРОШЛЫЙ РАЗ!", style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold))),
+        Spacer(),
+        Padding(padding: EdgeInsets.symmetric(horizontal: 40, vertical: 40), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [_callButton(Icons.call_end, Colors.red, declineCall), _callButton(Icons.call, Colors.green, acceptCall)])),
+      ]),
+    ]);
+  }
+
+  Widget _buildActiveAudio() {
+    return Column(children: [
+      SizedBox(height: 30),
+      Text(formatTime(seconds), style: TextStyle(color: Colors.white54)),
+      if (isRecording) Padding(padding: EdgeInsets.only(top:8), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Container(width:10,height:10,decoration: BoxDecoration(color: Colors.red, shape: BoxShape.circle)), SizedBox(width:6), Text("REC", style: TextStyle(color: Colors.red, fontSize: 12))])),
+      SizedBox(height: 20),
+      CircleAvatar(radius: 80, backgroundImage: AssetImage("assets/john_pork_audio.jpg")),
+      SizedBox(height: 20),
+      Text("John Pork", style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
+      SizedBox(height: 20),
+      Container(margin: EdgeInsets.symmetric(horizontal: 24), padding: EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(16), border: isGlitching ? Border.all(color: Colors.red) : null), child: Text(currentPhrase, style: TextStyle(fontSize: 15), textAlign: TextAlign.center)),
+      Spacer(),
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        _smallButton(Icons.mic, toggleRecording, active: isRecording),
+        SizedBox(width: 24),
+        _callButton(Icons.call_end, Colors.red, endCall, size: 72),
+        SizedBox(width: 24),
+        _smallButton(Icons.share, () { if (recordingPath != null) Share.shareXFiles([XFile(recordingPath!)]); }),
+      ]),
+      SizedBox(height: 30),
+    ]);
+  }
+
+  Widget _buildActiveVideo() {
+    return Stack(children: [
+      Positioned.fill(child: Image.asset("assets/john_pork_video.jpg", fit: BoxFit.cover)),
+      if (isGlitching) Positioned.fill(child: Container(color: Colors.red.withOpacity(0.4))),
+      // PiP реальная камера
+      Positioned(
+        right: 16, top: 16,
+        child: GestureDetector(
+          onTap: flipCamera,
+          child: Container(
+            width: 110, height: 150,
+            decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.white30), boxShadow: [BoxShadow(blurRadius: 10, color: Colors.black54)]),
+            clipBehavior: Clip.antiAlias,
+            child: cameraController != null && cameraController!.value.isInitialized
+                ? CameraPreview(cameraController!)
+                : Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.videocam_off, color: Colors.white54, size: 20), SizedBox(height:4), Text("Камера", style: TextStyle(fontSize: 10, color: Colors.white54))])),
+          ),
+        ),
+      ),
+      Positioned(top: 36, left: 16, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text("FaceTime • ${formatTime(seconds)}", style: TextStyle(color: Colors.white70, fontSize: 13)), if (isRecording) Row(children: [Container(width:8,height:8,decoration: BoxDecoration(color: Colors.red, shape: BoxShape.circle)), SizedBox(width:4), Text("REC", style: TextStyle(color: Colors.red, fontSize: 11))]), if (isGlitching) Text("Я ВИЖУ ТЕБЯ", style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold))])),
+      Positioned(bottom: 120, left: 16, right: 16, child: Container(padding: EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)), child: Row(children: [Icon(Icons.record_voice_over, size: 16, color: Colors.pinkAccent), SizedBox(width: 8), Expanded(child: Text(currentPhrase, style: TextStyle(fontSize: 13)))]))),
+      Positioned(bottom: 24, left: 0, right: 0, child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [_smallButton(isRecording ? Icons.stop : Icons.fiber_manual_record, toggleRecording, active: isRecording), _callButton(Icons.call_end, Colors.red, endCall, size: 64), _smallButton(Icons.cameraswitch, flipCamera)])),
+    ]);
+  }
+
+  Widget _buildEnded() {
+    return Center(child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.call_end, size: 64, color: Colors.white24), SizedBox(height: 16), Text("Вызов завершен", style: TextStyle(fontSize: 22)), Text(formatTime(seconds), style: TextStyle(color: Colors.white54)), SizedBox(height: 24), if (recordingPath != null) ElevatedButton.icon(icon: Icon(Icons.share), label: Text("Поделиться записью"), onPressed: () => Share.shareXFiles([XFile(recordingPath!)])), SizedBox(height: 16), ElevatedButton(onPressed: () => setState(() => callState = CallState.idle), child: Text("На главный"))]));
+  }
+
+  Widget _callButton(IconData icon, Color color, VoidCallback onTap, {double size = 64}) {
+    return GestureDetector(onTap: onTap, child: Container(width: size, height: size, decoration: BoxDecoration(color: color, shape: BoxShape.circle), child: Icon(icon, color: Colors.white, size: size*0.5)));
+  }
+
+  Widget _smallButton(IconData icon, VoidCallback onTap, {bool active = false}) {
+    return GestureDetector(onTap: onTap, child: Container(width: 48, height: 48, decoration: BoxDecoration(color: active ? Colors.red : Colors.white24, shape: BoxShape.circle), child: Icon(icon, color: Colors.white, size: 22)));
+  }
+}

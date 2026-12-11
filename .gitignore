@@ -1,0 +1,26 @@
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+coverage/
+.idea/
+*.iml
+
+# Flutter generated files
+android/.gradle/
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+windows/flutter/ephemeral/
+linux/flutter/ephemeral/
+macos/Flutter/GeneratedPluginRegistrant.swift
+
+# Local secrets and signing files
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+key.properties
