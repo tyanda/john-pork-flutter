@@ -60,6 +60,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   bool _cameraWasActiveBeforePause = false;
   bool _recordingWasActiveBeforePause = false;
   bool _pendingRecordingNotice = false;
+  bool _isAppPaused = false;
   int _phraseLoopGeneration = 0;
   int _speechRequestId = 0;
   Future<void> _speechQueue = Future<void>.value();
@@ -477,6 +478,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   void _handleAppPaused() {
+    if (_isAppPaused) return;
+    _isAppPaused = true;
     _cameraWasActiveBeforePause =
         callState == CallState.active &&
         callType == CallType.video &&
@@ -486,6 +489,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     talkTimer = null;
     _stopPhraseLoop();
     incomingTimer?.cancel();
+    stateResetTimer?.cancel();
+    scaryRetryTimer?.cancel();
+    glitchTimer?.cancel();
     _speechRequestId++;
     unawaited(tts.stop());
     _safeCancelVibration();
@@ -508,7 +514,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   Future<void> _handleAppResumed() async {
-    if (!mounted || callState != CallState.active) return;
+    _isAppPaused = false;
+    if (!mounted) return;
+    if (callState == CallState.incoming) {
+      incomingTimer?.cancel();
+      incomingTimer = Timer(const Duration(seconds: 20), () {
+        if (mounted && callState == CallState.incoming) declineCall();
+      });
+      return;
+    }
+    if (callState != CallState.active) return;
     talkTimer?.cancel();
     talkTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted || callState != CallState.active) {
@@ -519,18 +534,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       if (scaryMode && seconds == 12) triggerGlitch();
     });
     if (_cameraWasActiveBeforePause && callType == CallType.video) {
-      await initCamera();
-    } else if (cameraController?.value.isInitialized == true &&
-        !kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS)) {
-      try {
-        await cameraController!.resumePreview();
-      } catch (error) {
-        debugPrint("Camera resume failed: $error");
+      final isMobile = !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS);
+      if (isMobile && cameraController?.value.isInitialized == true) {
+        try {
+          await cameraController!.resumePreview();
+        } catch (error) {
+          debugPrint("Camera resume failed: $error");
+          await initCamera();
+        }
+      } else {
+        await initCamera();
       }
     }
     if (!mounted || callState != CallState.active) return;
+    _cameraWasActiveBeforePause = false;
+    _recordingWasActiveBeforePause = false;
     if (_pendingRecordingNotice && recordingPath != null) {
       _pendingRecordingNotice = false;
       ScaffoldMessenger.of(context).showSnackBar(
