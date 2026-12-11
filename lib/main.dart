@@ -122,7 +122,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   Future<void> initCamera() async {
-    if (!mounted || _cameraInitializing) return;
+    if (!mounted || _isAppPaused || _cameraInitializing) return;
     if (cameraController?.value.isInitialized == true) return;
 
     _cameraInitializing = true;
@@ -130,7 +130,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     try {
       // Enumerate cameras only when a video call is accepted.
       _cameras = await availableCameras();
-      if (!mounted || _cameras.isEmpty) return;
+      if (!mounted || _isAppPaused || _cameras.isEmpty) return;
 
       final camera = _cameras.firstWhere(
         (item) => item.lensDirection == CameraLensDirection.front,
@@ -144,7 +144,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       cameraController = controller;
       await controller.initialize();
 
-      if (mounted) {
+      if (mounted && !_isAppPaused) {
         setState(() {});
       } else {
         await controller.dispose();
@@ -167,7 +167,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   }
 
   Future<void> flipCamera() async {
-    if (!mounted || _cameraInitializing || _cameras.length < 2) return;
+    if (!mounted || _isAppPaused || _cameraInitializing || _cameras.length < 2) return;
 
     _cameraInitializing = true;
     final nextDirection = isFrontCamera
@@ -184,7 +184,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       if (previousController != null) {
         await previousController.dispose();
       }
-      if (!mounted) return;
+      if (!mounted || _isAppPaused) return;
 
       final nextController = CameraController(
         nextCamera,
@@ -194,7 +194,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       cameraController = nextController;
       await nextController.initialize();
 
-      if (mounted) {
+      if (mounted && !_isAppPaused) {
         setState(() {
           isFrontCamera =
               nextCamera.lensDirection == CameraLensDirection.front;
@@ -483,7 +483,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
     _cameraWasActiveBeforePause =
         callState == CallState.active &&
         callType == CallType.video &&
-        cameraController?.value.isInitialized == true;
+        (cameraController?.value.isInitialized == true || _cameraInitializing);
     _recordingWasActiveBeforePause = isRecording;
     talkTimer?.cancel();
     talkTimer = null;
