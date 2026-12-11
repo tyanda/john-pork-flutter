@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:math';
 import 'features/calls/domain/call_models.dart';
 import 'features/calls/data/call_phrases.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:vibration/vibration.dart';
@@ -17,10 +17,12 @@ List<CameraDescription> globalCameras = [];
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(JohnPorkApp());
+  runApp(const JohnPorkApp());
 }
 
 class JohnPorkApp extends StatelessWidget {
+  const JohnPorkApp({super.key});
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -34,8 +36,10 @@ class JohnPorkApp extends StatelessWidget {
 
 
 class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
   @override
-  _HomeScreenState createState() => _HomeScreenState();
+  State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
@@ -54,6 +58,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Timer? glitchTimer;
   bool _cameraInitializing = false;
   bool _recordingBusy = false;
+  int _speechRequestId = 0;
+  Future<void> _speechQueue = Future<void>.value();
   int seconds = 0;
   
   late FlutterTts tts;
@@ -80,10 +86,33 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Future<void> initTts() async {
-    await tts.setLanguage("ru-RU");
-    await tts.setPitch(0.7);
-    await tts.setSpeechRate(0.9);
-    await tts.setVolume(1.0);
+    try {
+      await tts.setLanguage("ru-RU");
+      await tts.setPitch(0.7);
+      await tts.setSpeechRate(0.9);
+      await tts.setVolume(1.0);
+    } catch (error, stackTrace) {
+      debugPrint("TTS initialization failed: $error");
+      debugPrintStack(stackTrace: stackTrace);
+    }
+  }
+
+  void _safeVibrate() {
+    if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows) return;
+    try {
+      Vibration.vibrate(pattern: [0, 500, 500]);
+    } catch (error) {
+      debugPrint("Vibration unavailable: $error");
+    }
+  }
+
+  void _safeCancelVibration() {
+    if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows) return;
+    try {
+      Vibration.cancel();
+    } catch (error) {
+      debugPrint("Vibration cancellation failed: $error");
+    }
   }
 
   Future<void> initCamera() async {
@@ -183,32 +212,63 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Future<void> toggleRecording() async {
-    if (!mounted || _recordingBusy) return;
+    if (!mounted) return;
+    if (isRecording) {
+      await _stopRecording();
+      return;
+    }
+    if (_recordingBusy) return;
+
     _recordingBusy = true;
     try {
-    if (isRecording) {
-      // стоп
-      var path = await audioRecorder.stop();
+      final permission = await Permission.microphone.request();
+      if (!permission.isGranted) return;
+
+      final directory = await getTemporaryDirectory();
+      final path =
+          "${directory.path}/john_pork_${DateTime.now().millisecondsSinceEpoch}.m4a";
+      await audioRecorder.start(RecordConfig(), path: path);
+      if (mounted) setState(() => isRecording = true);
+    } catch (error, stackTrace) {
+      debugPrint("Recording start failed: $error");
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Ошибка записи: $error")),
+        );
+      }
+    } finally {
+      _recordingBusy = false;
+    }
+  }
+
+  Future<void> _stopRecording() async {
+    while (_recordingBusy) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (!mounted) return;
+    }
+    if (!isRecording) return;
+
+    _recordingBusy = true;
+    try {
+      final path = await audioRecorder.stop();
       if (!mounted) return;
       setState(() {
         isRecording = false;
-        recordingPath = path;
+        recordingPath = path ?? recordingPath;
       });
       if (path != null) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Запись сохранена: $path")));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Запись сохранена: $path")),
+        );
       }
-    } else {
-      if (await Permission.microphone.request().isGranted) {
-        var dir = await getTemporaryDirectory();
-        var path = "${dir.path}/john_pork_${DateTime.now().millisecondsSinceEpoch}.m4a";
-        await audioRecorder.start(RecordConfig(), path: path);
-        if (mounted) setState(() => isRecording = true);
-      }
-    }
-    } catch (e) {
-      debugPrint("Recording operation failed: $e");
+    } catch (error, stackTrace) {
+      debugPrint("Recording stop failed: $error");
+      debugPrintStack(stackTrace: stackTrace);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("Ошибка записи: $e")));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Ошибка остановки записи: $error")),
+        );
       }
     } finally {
       _recordingBusy = false;
@@ -221,13 +281,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       callState = CallState.incoming;
       currentPhrase = "";
     });
-    Vibration.vibrate(pattern: [0, 500, 500]);
+    _safeVibrate();
     incomingTimer?.cancel();
-    if (!auto) {
-      incomingTimer = Timer(Duration(seconds: 20), () {
-        if (callState == CallState.incoming) declineCall();
-      });
-    }
+    incomingTimer = Timer(const Duration(seconds: 20), () {
+      if (mounted && callState == CallState.incoming) declineCall();
+    });
   }
 
   Future<void> acceptCall() async {
@@ -260,7 +318,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   void declineCall() {
     incomingTimer?.cancel();
     ringtonePlayer.stop();
-    Vibration.cancel();
+    _safeCancelVibration();
     setState(() {
       rejectCount++;
       if (rejectCount >= 3) {
@@ -291,28 +349,31 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     talkTimer?.cancel();
     phraseTimer?.cancel();
     incomingTimer?.cancel();
+    _speechRequestId++;
+
     try {
       await tts.stop();
-      if (isRecording) {
-        await toggleRecording();
-      }
+      await _stopRecording();
       final controller = cameraController;
       cameraController = null;
-      if (controller != null) {
-        await controller.dispose();
-      }
-    } catch (error) {
+      if (controller != null) await controller.dispose();
+    } catch (error, stackTrace) {
       debugPrint("Call cleanup failed: $error");
+      debugPrintStack(stackTrace: stackTrace);
+    } finally {
+      _endingCall = false;
     }
+
     if (!mounted) return;
     setState(() {
       callState = CallState.ended;
       isGlitching = false;
     });
-    _endingCall = false;
     stateResetTimer?.cancel();
-    stateResetTimer = Timer(Duration(seconds: 2), () {
-      if (mounted && callState == CallState.ended) setState(() => callState = CallState.idle);
+    stateResetTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted && callState == CallState.ended) {
+        setState(() => callState = CallState.idle);
+      }
     });
   }
 
@@ -339,17 +400,33 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     await speak(phrase);
   }
 
-  Future<void> speak(String text, {bool scary = false}) async {
-    if (!voiceEnabled) return;
-    await tts.stop();
-    await tts.setPitch(scary ? 0.5 : 0.7);
-    await tts.setSpeechRate(scary ? 0.75 : 0.9);
-    await tts.setLanguage("ru-RU");
-    await tts.speak(text);
+  Future<void> speak(String text, {bool scary = false}) {
+    if (!voiceEnabled || !mounted) return Future<void>.value();
+    final requestId = ++_speechRequestId;
+    _speechQueue = _speechQueue.catchError((Object error) {
+      debugPrint("Previous speech operation failed: $error");
+    }).then((_) async {
+      if (!mounted || requestId != _speechRequestId || !voiceEnabled) return;
+      try {
+        await tts.stop();
+        if (!mounted || requestId != _speechRequestId) return;
+        await tts.setPitch(scary ? 0.5 : 0.7);
+        await tts.setSpeechRate(scary ? 0.75 : 0.9);
+        await tts.setLanguage("ru-RU");
+        if (mounted && requestId == _speechRequestId) {
+          await tts.speak(text);
+        }
+      } catch (error, stackTrace) {
+        debugPrint("TTS operation failed: $error");
+        debugPrintStack(stackTrace: stackTrace);
+      }
+    });
+    return _speechQueue;
   }
 
   @override
   void dispose() {
+    _speechRequestId++;
     incomingTimer?.cancel();
     talkTimer?.cancel();
     phraseTimer?.cancel();
@@ -440,14 +517,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Widget _switchTile(String label, bool value, Function(bool) onChanged) {
-    return Row(children: [Text(label, style: TextStyle(fontSize: 12)), SizedBox(width: 6), Switch(value: value, onChanged: onChanged, activeColor: Colors.pinkAccent, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap)]);
+    return Row(children: [Text(label, style: TextStyle(fontSize: 12)), SizedBox(width: 6), Switch(value: value, onChanged: onChanged, activeThumbColor: Colors.pinkAccent, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap)]);
   }
 
   Widget _buildIncoming() {
     bool isVideo = callType == CallType.video;
     return Stack(children: [
       if (isVideo) Positioned.fill(child: Image.asset("assets/john_pork_video.jpg", fit: BoxFit.cover)),
-      Container(color: Colors.black.withOpacity(isVideo ? 0.3 : 0.85)),
+      Container(color: Colors.black.withValues(alpha: isVideo ? 0.3 : 0.85)),
       Column(children: [
         SizedBox(height: 60),
         Text(isVideo ? "FaceTime видео..." : "Входящий вызов...", style: TextStyle(color: Colors.white70)),
@@ -489,7 +566,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Widget _buildActiveVideo() {
     return Stack(children: [
       Positioned.fill(child: Image.asset("assets/john_pork_video.jpg", fit: BoxFit.cover)),
-      if (isGlitching) Positioned.fill(child: Container(color: Colors.red.withOpacity(0.4))),
+      if (isGlitching) Positioned.fill(child: Container(color: Colors.red.withValues(alpha: 0.4))),
       // PiP реальная камера
       Positioned(
         right: 16, top: 16,
