@@ -133,18 +133,50 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Future<void> flipCamera() async {
     if (!mounted || _cameraInitializing || globalCameras.length < 2) return;
+
     _cameraInitializing = true;
-    isFrontCamera = !isFrontCamera;
-    var direction = isFrontCamera ? CameraLensDirection.front : CameraLensDirection.back;
-    var cam = globalCameras.firstWhere((c) => c.lensDirection == direction, orElse: () => globalCameras.first);
+    final nextDirection = isFrontCamera
+        ? CameraLensDirection.back
+        : CameraLensDirection.front;
+    final nextCamera = globalCameras.firstWhere(
+      (camera) => camera.lensDirection == nextDirection,
+      orElse: () => globalCameras.first,
+    );
+
+    final previousController = cameraController;
+    cameraController = null;
     try {
-      await cameraController?.dispose();
+      if (previousController != null) {
+        await previousController.dispose();
+      }
       if (!mounted) return;
-      cameraController = CameraController(cam, ResolutionPreset.medium, enableAudio: false);
-      await cameraController!.initialize();
+
+      final nextController = CameraController(
+        nextCamera,
+        ResolutionPreset.medium,
+        enableAudio: false,
+      );
+      cameraController = nextController;
+      await nextController.initialize();
+
+      if (mounted) {
+        setState(() {
+          isFrontCamera =
+              nextCamera.lensDirection == CameraLensDirection.front;
+        });
+      } else {
+        await nextController.dispose();
+        cameraController = null;
+      }
+    } catch (error, stackTrace) {
+      debugPrint("Camera switch failed: $error");
+      debugPrintStack(stackTrace: stackTrace);
+      final failedController = cameraController;
+      cameraController = null;
+      if (failedController != null) {
+        await failedController.dispose();
+      }
       if (mounted) setState(() {});
-    } catch (e) {
-      debugPrint("Camera switch failed: $e");
     } finally {
       _cameraInitializing = false;
     }
