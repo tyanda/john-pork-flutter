@@ -84,6 +84,11 @@ class CallSpeechService {
   /// Invalidates all queued utterances before asking the platform to stop.
   Future<void> stop() async {
     _requestId++;
+    final existingOperation = _stopOperation;
+    if (existingOperation != null) {
+      await existingOperation;
+      return;
+    }
     final operation = _stopEngineAfterInitialization();
     _stopOperation = operation;
     await operation;
