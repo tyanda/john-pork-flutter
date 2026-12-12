@@ -260,13 +260,19 @@ class _HomeScreenState extends State<HomeScreen>
     _recordingBusy = true;
     try {
       final permission = await Permission.microphone.request();
-      if (!mounted || !permission.isGranted) return;
+      if (!mounted || _isAppPaused || !permission.isGranted) return;
 
       final directory = await getTemporaryDirectory();
-      if (!mounted) return;
+      if (!mounted || _isAppPaused) return;
       final path = "${directory.path}/john_pork_${DateTime.now().millisecondsSinceEpoch}.m4a";
       await audioRecorder.start(RecordConfig(), path: path);
-      if (mounted) setState(() => isRecording = true);
+      if (!mounted || _isAppPaused) {
+        // The permission or recorder startup completed after the app was paused.
+        // Stop immediately rather than recording in the background.
+        await audioRecorder.stop();
+        return;
+      }
+      setState(() => isRecording = true);
     } catch (error, stackTrace) {
       debugPrint("Recording start failed: $error");
       debugPrintStack(stackTrace: stackTrace);
@@ -291,14 +297,12 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final path = await audioRecorder.stop();
       if (!mounted) return;
+      // The recorder is stopped even if validation later fails.
+      setState(() => isRecording = false);
       final isValidFile = path != null && await isRecordingFileValid(path);
       if (!mounted) return;
-      setState(() {
-        isRecording = false;
-        if (isValidFile) recordingPath = path;
-      });
       if (path != null && isValidFile) {
-        recordingPath = path;
+        setState(() => recordingPath = path);
         if (showSnackBar) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text("Запись сохранена: $path")),
@@ -531,6 +535,11 @@ class _HomeScreenState extends State<HomeScreen>
     stateResetTimer?.cancel();
     scaryRetryTimer?.cancel();
     glitchTimer?.cancel();
+    if (isGlitching) {
+      isGlitching = false;
+      if (mounted) setState(() {});
+    }
+    shakeController.stop();
     _speechRequestId++;
     unawaited(_runCleanupStep("TTS stop", () async {
       await _ttsInitialization;
