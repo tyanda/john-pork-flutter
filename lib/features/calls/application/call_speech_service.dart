@@ -12,11 +12,11 @@ abstract interface class SpeechEngine {
 
 /// Serializes utterances and invalidates queued work when speech is stopped.
 class CallSpeechService {
-  CallSpeechService({required SpeechEngine engine}) : _engine = engine {
+  CallSpeechService({required this.engine}) {
     _initialization = _initialize();
   }
 
-  final SpeechEngine _engine;
+  final SpeechEngine engine;
   late final Future<void> _initialization;
 
   Future<void> _queue = Future<void>.value();
@@ -30,7 +30,7 @@ class CallSpeechService {
 
   Future<void> _initialize() async {
     try {
-      await _engine.initialize();
+      await engine.initialize();
       _initialized = true;
     } catch (error, stackTrace) {
       debugPrint('TTS initialization failed: $error');
@@ -52,13 +52,13 @@ class CallSpeechService {
       if (!_isCurrent(requestId) || !_initialized) return;
 
       try {
-        await _engine.setPitch(scary ? 0.5 : 0.7);
+        await engine.setPitch(scary ? 0.5 : 0.7);
         if (!_isCurrent(requestId)) return;
-        await _engine.setSpeechRate(scary ? 0.75 : 0.9);
+        await engine.setSpeechRate(scary ? 0.75 : 0.9);
         if (!_isCurrent(requestId)) return;
-        await _engine.setLanguage('ru-RU');
+        await engine.setLanguage('ru-RU');
         if (!_isCurrent(requestId)) return;
-        await _engine.speak(text);
+        await engine.speak(text);
       } catch (error, stackTrace) {
         debugPrint('TTS operation failed: $error');
         debugPrintStack(stackTrace: stackTrace);
@@ -84,7 +84,7 @@ class CallSpeechService {
     await _initialization;
     if (!_initialized) return;
     try {
-      await _engine.stop();
+      await engine.stop();
     } catch (error, stackTrace) {
       debugPrint('TTS stop failed: $error');
       debugPrintStack(stackTrace: stackTrace);
