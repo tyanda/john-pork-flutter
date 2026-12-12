@@ -6,6 +6,7 @@ import 'package:john_pork_call/features/calls/application/call_speech_service.da
 class FakeSpeechEngine implements SpeechEngine {
   final List<String> events = [];
   Completer<void>? speakGate;
+  Completer<void>? stopGate;
   Completer<void>? initializedGate;
   bool failInitialization = false;
 
@@ -40,6 +41,7 @@ class FakeSpeechEngine implements SpeechEngine {
   @override
   Future<void> stop() async {
     events.add('stop');
+    if (stopGate != null) await stopGate!.future;
   }
 }
 
@@ -104,6 +106,36 @@ void main() {
       expect(engine.events.where((event) => event.startsWith('speak:')),
           ['speak:current']);
       expect(service.isEnabled, isFalse);
+      await service.dispose();
+    });
+
+    test('new speech waits until an in-flight stop has completed', () async {
+      final engine = FakeSpeechEngine()
+        ..speakGate = Completer<void>()
+        ..stopGate = Completer<void>();
+      final service = CallSpeechService(engine: engine);
+
+      final first = service.speak('current');
+      while (!engine.events.contains('speak:current')) {
+        await Future<void>.delayed(Duration.zero);
+      }
+
+      final stopping = service.stop();
+      while (!engine.events.contains('stop')) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      final next = service.speak('next');
+
+      engine.speakGate!.complete();
+      await first;
+      await Future<void>.delayed(Duration.zero);
+      expect(engine.events.where((event) => event.startsWith('speak:')),
+          ['speak:current']);
+
+      engine.stopGate!.complete();
+      await Future.wait([stopping, next]);
+      expect(engine.events.where((event) => event.startsWith('speak:')),
+          ['speak:current', 'speak:next']);
       await service.dispose();
     });
 
