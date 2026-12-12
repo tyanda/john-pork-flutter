@@ -420,7 +420,7 @@ class _HomeScreenState extends State<HomeScreen>
       // the remaining resources from being released.
       await _runCleanupStep("TTS stop", () async {
         await _ttsInitialization;
-      await tts.stop();
+        await tts.stop();
       });
       await _runCleanupStep("Recording stop", () async {
         await _stopRecording();
@@ -558,8 +558,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _handleAppResumed() async {
+    if (!mounted || _detaching) return;
     _isAppPaused = false;
-    if (!mounted) return;
     if (callState == CallState.ended) {
       setState(() => isGlitching = false);
       shakeController.stop();
