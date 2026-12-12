@@ -485,6 +485,7 @@ class _HomeScreenState extends State<HomeScreen>
       final controller = cameraController;
       cameraController = null;
       if (controller != null && !_cameraInitializing) {
+        await _cameraOperations.waitUntilIdle();
         await _runCleanupStep("Camera dispose", controller.dispose);
       }
       // An in-flight camera operation owns its controller and will dispose it
@@ -597,7 +598,11 @@ class _HomeScreenState extends State<HomeScreen>
         }));
       } else {
         cameraController = null;
-        unawaited(_runCleanupStep("Camera dispose", controller.dispose));
+        unawaited(_cameraOperations.enqueue(
+          () => _runCleanupStep("Camera dispose", controller.dispose),
+        ).catchError((Object error) {
+          debugPrint("Camera dispose after pause failed: $error");
+        }));
       }
     }
   }
@@ -714,6 +719,7 @@ class _HomeScreenState extends State<HomeScreen>
     final controller = cameraController;
     cameraController = null;
     if (controller != null && !_cameraInitializing) {
+      await _cameraOperations.waitUntilIdle();
       await _runCleanupStep("Lifecycle camera dispose", controller.dispose);
     }
     // An in-flight camera operation owns its controller and will dispose it
