@@ -46,7 +46,7 @@ class _HomeScreenState extends State<HomeScreen>
   CallState callState = CallState.idle;
   bool scaryMode = false;
   bool voiceEnabled = true;
-  bool isFrontCamera = true;
+  int _cameraIndex = 0;
   bool isRecording = false;
   int rejectCount = 0;
   Timer? incomingTimer;
@@ -157,10 +157,11 @@ class _HomeScreenState extends State<HomeScreen>
       _cameras = await availableCameras();
       if (!mounted || _isAppPaused || _cameras.isEmpty) return;
 
-      final camera = _cameras.firstWhere(
+      final frontCameraIndex = _cameras.indexWhere(
         (item) => item.lensDirection == CameraLensDirection.front,
-        orElse: () => _cameras.first,
       );
+      _cameraIndex = frontCameraIndex >= 0 ? frontCameraIndex : 0;
+      final camera = _cameras[_cameraIndex];
       controller = CameraController(
         camera,
         ResolutionPreset.medium,
@@ -209,11 +210,10 @@ class _HomeScreenState extends State<HomeScreen>
     if (!mounted || _isAppPaused || _cameraInitializing || _cameras.length < 2) return;
 
     _cameraInitializing = true;
-    final nextDirection = isFrontCamera ? CameraLensDirection.back : CameraLensDirection.front;
-    final nextCamera = _cameras.firstWhere(
-      (camera) => camera.lensDirection == nextDirection,
-      orElse: () => _cameras.first,
-    );
+    // Cycle by device index rather than lens direction. Some platform
+    // implementations (notably Windows) do not distinguish front/back lenses.
+    final nextCameraIndex = (_cameraIndex + 1) % _cameras.length;
+    final nextCamera = _cameras[nextCameraIndex];
 
     final previousController = cameraController;
     cameraController = null;
@@ -232,9 +232,8 @@ class _HomeScreenState extends State<HomeScreen>
       await nextController.initialize();
 
       if (mounted && !_isAppPaused) {
-        setState(() {
-          isFrontCamera = nextCamera.lensDirection == CameraLensDirection.front;
-        });
+        _cameraIndex = nextCameraIndex;
+        setState(() {});
       } else {
         await _runCleanupStep("Switched camera dispose", nextController.dispose);
         cameraController = null;
