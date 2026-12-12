@@ -345,6 +345,10 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  String _recordingSavedMessage(String path) {
+    return kIsWeb ? "Запись готова к скачиванию" : "Запись сохранена: $path";
+  }
+
   Future<void> _stopRecording({bool showSnackBar = true}) async {
     while (_recordingBusy) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -364,7 +368,7 @@ class _HomeScreenState extends State<HomeScreen>
         setState(() => recordingPath = path);
         if (showSnackBar) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text("Запись сохранена: $path")),
+            SnackBar(content: Text(_recordingSavedMessage(path))),
           );
         } else {
           _pendingRecordingNotice = true;
@@ -696,7 +700,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (_pendingRecordingNotice && recordingPath != null) {
       _pendingRecordingNotice = false;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Запись сохранена: $recordingPath")),
+        SnackBar(content: Text(_recordingSavedMessage(recordingPath!))),
       );
     }
     if (voiceEnabled && currentPhrase.isNotEmpty) {
