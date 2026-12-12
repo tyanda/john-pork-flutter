@@ -80,5 +80,31 @@ void main() {
 
       await tester.binding.setSurfaceSize(null);
     });
+    testWidgets('phone shell stays inside desktop viewport sizes', (tester) async {
+      for (final size in _screenSizes) {
+        await tester.binding.setSurfaceSize(size);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: PhoneCallShell(
+                forcePhoneFrame: true,
+                child: const ColoredBox(color: Colors.black),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('9:41'), findsOneWidget);
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'Phone shell overflowed at $size',
+        );
+      }
+
+      await tester.binding.setSurfaceSize(null);
+    });
+
   });
 }
