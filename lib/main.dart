@@ -345,6 +345,7 @@ class _HomeScreenState extends State<HomeScreen>
         setState(() => recordingPath = path);
         if (previousPath != null && previousPath != path) {
           await _releaseRecordingPath(previousPath);
+          if (!mounted) return;
         }
         if (showSnackBar) {
           ScaffoldMessenger.of(context).showSnackBar(
