@@ -144,7 +144,13 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> initCamera() async {
-    if (!mounted || _isAppPaused) return;
+    if (!mounted ||
+        _isAppPaused ||
+        _endingCall ||
+        callState != CallState.active ||
+        callType != CallType.video) {
+      return;
+    }
     if (cameraController?.value.isInitialized == true) return;
     if (_cameraInitializing) {
       _cameraRestartRequested = true;
@@ -157,7 +163,10 @@ class _HomeScreenState extends State<HomeScreen>
       // Enumerate cameras only when a video call is accepted.
       _cameras = await availableCameras();
       if (!mounted || _isAppPaused || _endingCall ||
-          callState != CallState.active || _cameras.isEmpty) return;
+          callState != CallState.active || callType != CallType.video ||
+          _cameras.isEmpty) {
+        return;
+      }
 
       final frontCameraIndex = _cameras.indexWhere(
         (item) => item.lensDirection == CameraLensDirection.front,
@@ -211,7 +220,15 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> flipCamera() async {
-    if (!mounted || _isAppPaused || _cameraInitializing || _cameras.length < 2) return;
+    if (!mounted ||
+        _isAppPaused ||
+        _endingCall ||
+        callState != CallState.active ||
+        callType != CallType.video ||
+        _cameraInitializing ||
+        _cameras.length < 2) {
+      return;
+    }
 
     _cameraInitializing = true;
     // Cycle by device index rather than lens direction. Some platform
@@ -226,7 +243,9 @@ class _HomeScreenState extends State<HomeScreen>
         await _runCleanupStep("Previous camera dispose", previousController.dispose);
       }
       if (!mounted || _isAppPaused || _endingCall ||
-          callState != CallState.active) return;
+          callState != CallState.active || callType != CallType.video) {
+        return;
+      }
 
       final nextController = CameraController(
         nextCamera,
