@@ -59,6 +59,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _cameraRestartRequested = false;
   bool _recordingBusy = false;
   bool _detaching = false;
+  Future<void>? _recordingStopAfterPause;
   List<CameraDescription> _cameras = [];
   bool _cameraWasActiveBeforePause = false;
   bool _recordingWasActiveBeforePause = false;
@@ -571,9 +572,9 @@ class _HomeScreenState extends State<HomeScreen>
     }));
     _safeCancelVibration();
     if (_recordingWasActiveBeforePause) {
-      unawaited(_runCleanupStep("Recording stop", () async {
+      _recordingStopAfterPause = _runCleanupStep("Recording stop", () async {
         await _stopRecording(showSnackBar: false);
-      }));
+      });
     }
     final controller = cameraController;
     if (controller != null && _cameraWasActiveBeforePause) {
@@ -638,6 +639,11 @@ class _HomeScreenState extends State<HomeScreen>
       } else {
         await initCamera();
       }
+    }
+    final recordingStop = _recordingStopAfterPause;
+    if (recordingStop != null) {
+      await recordingStop;
+      _recordingStopAfterPause = null;
     }
     if (!mounted || callState != CallState.active) return;
     _cameraWasActiveBeforePause = false;
