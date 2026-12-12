@@ -216,7 +216,7 @@ class CallIdleScreen extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxHeight < 610 || constraints.maxWidth < 350;
-        final previewWidth = math.min(constraints.maxWidth - 44, 230.0);
+        final previewWidth = math.min(constraints.maxWidth - 44, 230.0).toDouble();
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(20, compact ? 12 : 20, 20, 18),
           child: ConstrainedBox(
@@ -654,7 +654,6 @@ class ActiveVideoCallScreen extends StatelessWidget {
 
   Widget _cameraTile(BuildContext context) {
     final controller = cameraController;
-    final isReady = controller != null && controller.value.isInitialized;
     return GestureDetector(
       onTap: onFlipCamera,
       child: Container(
@@ -667,7 +666,7 @@ class ActiveVideoCallScreen extends StatelessWidget {
           boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 16, offset: Offset(0, 5))],
         ),
         clipBehavior: Clip.antiAlias,
-        child: isReady
+        child: controller != null && controller.value.isInitialized
             ? LayoutBuilder(
                 builder: (context, constraints) {
                   final previewAspectRatio = controller.value.aspectRatio;
