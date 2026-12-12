@@ -348,10 +348,14 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> _stopRecording({bool showSnackBar = true}) async {
     try {
       final path = await _recordingService.stop();
-      if (!mounted) return;
-      if (isRecording) setState(() => isRecording = false);
-      final isValidFile = path != null && await isRecordingFileValid(path);
-      if (!mounted) return;
+      if (isRecording && mounted) setState(() => isRecording = false);
+      if (path == null) return;
+
+      final isValidFile = await isRecordingFileValid(path);
+      if (!isValidFile || !mounted) {
+        await _releaseRecordingPath(path);
+        return;
+      }
       if (path != null && isValidFile) {
         final previousPath = recordingPath;
         setState(() => recordingPath = path);
@@ -380,7 +384,9 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void startIncoming() {
-    if (!mounted) return;
+    if (!mounted || _detaching) return;
+    stateResetTimer?.cancel();
+    scaryRetryTimer?.cancel();
     setState(() {
       callState = CallState.incoming;
       currentPhrase = "";
@@ -418,6 +424,7 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   void declineCall() {
+    if (!mounted || callState != CallState.incoming) return;
     incomingTimer?.cancel();
     unawaited(_runCleanupStep("Ringtone stop", ringtonePlayer.stop));
     _safeCancelVibration();
