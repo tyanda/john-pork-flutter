@@ -545,12 +545,12 @@ class ActiveAudioCallScreen extends StatelessWidget {
     );
   }
 
-  Widget _smallButton(IconData icon, VoidCallback onTap, {bool active = false}) {
+  Widget _smallButton(IconData icon, VoidCallback onTap, {bool active = false, double size = 48}) {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 48,
-        height: 48,
+        width: size,
+        height: size,
         decoration: BoxDecoration(
           color: active ? Colors.red : Colors.white24,
           shape: BoxShape.circle,
@@ -562,9 +562,17 @@ class ActiveAudioCallScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxHeight < 440 || constraints.maxWidth < 260;
+        final avatarRadius = compact ? 52.0 : 80.0;
+        final spacing = compact ? 9.0 : 20.0;
+        final controlSize = compact ? 40.0 : 48.0;
+        final endCallSize = compact ? 58.0 : 72.0;
+        final controlGap = compact ? 10.0 : 24.0;
+        return Column(
       children: [
-        const SizedBox(height: 30),
+        SizedBox(height: compact ? 8 : 30),
         Text(_formatCallTime(seconds), style: const TextStyle(color: Colors.white54)),
         if (isRecording)
           Padding(
@@ -582,14 +590,14 @@ class ActiveAudioCallScreen extends StatelessWidget {
               ],
             ),
           ),
-        const SizedBox(height: 20),
-        const CircleAvatar(radius: 80, backgroundImage: AssetImage("assets/john_pork_audio.jpg")),
-        const SizedBox(height: 20),
-        const Text("John Pork", style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 20),
+        SizedBox(height: spacing),
+        CircleAvatar(radius: avatarRadius, backgroundImage: const AssetImage("assets/john_pork_audio.jpg")),
+        SizedBox(height: spacing),
+        Text("John Pork", style: TextStyle(fontSize: compact ? 22 : 26, fontWeight: FontWeight.bold)),
+        SizedBox(height: spacing),
         Container(
           margin: const EdgeInsets.symmetric(horizontal: 24),
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(compact ? 10 : 16),
           decoration: BoxDecoration(
             color: Colors.white10,
             borderRadius: BorderRadius.circular(16),
@@ -597,7 +605,7 @@ class ActiveAudioCallScreen extends StatelessWidget {
           ),
           child: Text(
             currentPhrase,
-            style: const TextStyle(fontSize: 15),
+            style: TextStyle(fontSize: compact ? 13 : 15),
             textAlign: TextAlign.center,
           ),
         ),
@@ -605,15 +613,17 @@ class ActiveAudioCallScreen extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _smallButton(Icons.mic, onToggleRecording, active: isRecording),
-            const SizedBox(width: 24),
-            _callButton(Icons.call_end, Colors.red, onEndCall, size: 72),
-            const SizedBox(width: 24),
-            _smallButton(Icons.share, onShareRecording),
+            _smallButton(Icons.mic, onToggleRecording, active: isRecording, size: controlSize),
+            SizedBox(width: controlGap),
+            _callButton(Icons.call_end, Colors.red, onEndCall, size: endCallSize),
+            SizedBox(width: controlGap),
+            _smallButton(Icons.share, onShareRecording, size: controlSize),
           ],
         ),
-        const SizedBox(height: 30),
+        SizedBox(height: compact ? 12 : 30),
       ],
+        );
+      },
     );
   }
 }
@@ -699,7 +709,14 @@ class ActiveVideoCallScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 260;
+        final sideInset = compact ? 8.0 : 16.0;
+        final panelPadding = compact ? 8.0 : 18.0;
+        final smallButtonSize = compact ? 40.0 : 54.0;
+        final endButtonSize = compact ? 52.0 : 64.0;
+        return Stack(
       fit: StackFit.expand,
       children: [
         Image.asset('assets/john_pork_audio.jpg', fit: BoxFit.cover),
@@ -751,9 +768,9 @@ class ActiveVideoCallScreen extends StatelessWidget {
         Positioned(top: 18, right: 14, child: _cameraTile(context)),
         if (currentPhrase.isNotEmpty)
           Positioned(
-            left: 16,
-            right: 16,
-            bottom: 118,
+            left: sideInset,
+            right: sideInset,
+            bottom: compact ? 104 : 118,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
               decoration: BoxDecoration(
@@ -771,11 +788,11 @@ class ActiveVideoCallScreen extends StatelessWidget {
             ),
           ),
         Positioned(
-          left: 16,
-          right: 16,
+          left: sideInset,
+          right: sideInset,
           bottom: 22,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            padding: EdgeInsets.symmetric(horizontal: panelPadding, vertical: 12),
             decoration: BoxDecoration(
               color: const Color(0xCC202126),
               borderRadius: BorderRadius.circular(34),
@@ -788,14 +805,17 @@ class ActiveVideoCallScreen extends StatelessWidget {
                   isRecording ? Icons.stop : Icons.fiber_manual_record,
                   onToggleRecording,
                   color: isRecording ? const Color(0xFFFF453A) : const Color(0x55404040),
+                  size: smallButtonSize,
                 ),
-                _roundButton(Icons.call_end, onEndCall, color: const Color(0xFFFF453A), size: 64),
-                _roundButton(Icons.cameraswitch, onFlipCamera),
+                _roundButton(Icons.call_end, onEndCall, color: const Color(0xFFFF453A), size: endButtonSize),
+                _roundButton(Icons.cameraswitch, onFlipCamera, size: smallButtonSize),
               ],
             ),
           ),
         ),
       ],
+        );
+      },
     );
   }
 }
