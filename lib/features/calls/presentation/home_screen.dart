@@ -650,7 +650,9 @@ class _HomeScreenState extends State<HomeScreen>
           (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS);
       final mobileController = cameraController;
-      if (isMobile && mobileController?.value.isInitialized == true) {
+      if (isMobile &&
+          mobileController != null &&
+          mobileController.value.isInitialized) {
         try {
           await _runCameraPreviewAction(
             mobileController,
