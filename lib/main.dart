@@ -56,7 +56,9 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? scaryRetryTimer;
   Timer? glitchTimer;
   bool _cameraInitializing = false;
+  bool _cameraRestartRequested = false;
   bool _recordingBusy = false;
+  bool _detaching = false;
   List<CameraDescription> _cameras = [];
   bool _cameraWasActiveBeforePause = false;
   bool _recordingWasActiveBeforePause = false;
@@ -123,9 +125,25 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<void> _runCleanupStep(
+    String operation,
+    Future<void> Function() cleanup,
+  ) async {
+    try {
+      await cleanup();
+    } catch (error, stackTrace) {
+      debugPrint("$operation failed: $error");
+      debugPrintStack(stackTrace: stackTrace);
+    }
+  }
+
   Future<void> initCamera() async {
-    if (!mounted || _isAppPaused || _cameraInitializing) return;
+    if (!mounted || _isAppPaused) return;
     if (cameraController?.value.isInitialized == true) return;
+    if (_cameraInitializing) {
+      _cameraRestartRequested = true;
+      return;
+    }
 
     _cameraInitializing = true;
     CameraController? controller;
@@ -164,7 +182,21 @@ class _HomeScreenState extends State<HomeScreen>
         cameraController = null;
       }
     } finally {
-      _cameraInitializing = false;
+      _finishCameraOperation();
+    }
+  }
+
+  void _finishCameraOperation() {
+    _cameraInitializing = false;
+    if (!_cameraRestartRequested) return;
+
+    _cameraRestartRequested = false;
+    if (mounted &&
+        !_isAppPaused &&
+        callState == CallState.active &&
+        callType == CallType.video &&
+        cameraController?.value.isInitialized != true) {
+      unawaited(initCamera());
     }
   }
 
@@ -212,7 +244,7 @@ class _HomeScreenState extends State<HomeScreen>
       }
       if (mounted) setState(() {});
     } finally {
-      _cameraInitializing = false;
+      _finishCameraOperation();
     }
   }
 
@@ -383,14 +415,20 @@ class _HomeScreenState extends State<HomeScreen>
     _speechRequestId++;
 
     try {
-      await tts.stop();
-      await _stopRecording();
+      // Each cleanup operation is isolated so one plugin failure cannot prevent
+      // the remaining resources from being released.
+      await _runCleanupStep("TTS stop", () async {
+        await tts.stop();
+      });
+      await _runCleanupStep("Recording stop", () async {
+        await _stopRecording();
+      });
+
       final controller = cameraController;
       cameraController = null;
-      if (controller != null) await controller.dispose();
-    } catch (error, stackTrace) {
-      debugPrint("Call cleanup failed: $error");
-      debugPrintStack(stackTrace: stackTrace);
+      if (controller != null) {
+        await _runCleanupStep("Camera dispose", controller.dispose);
+      }
     } finally {
       _endingCall = false;
     }
@@ -491,10 +529,14 @@ class _HomeScreenState extends State<HomeScreen>
     scaryRetryTimer?.cancel();
     glitchTimer?.cancel();
     _speechRequestId++;
-    unawaited(tts.stop());
+    unawaited(_runCleanupStep("TTS stop", () async {
+      await tts.stop();
+    }));
     _safeCancelVibration();
     if (_recordingWasActiveBeforePause) {
-      unawaited(_stopRecording(showSnackBar: false));
+      unawaited(_runCleanupStep("Recording stop", () async {
+        await _stopRecording(showSnackBar: false);
+      }));
     }
     final controller = cameraController;
     if (controller != null && _cameraWasActiveBeforePause) {
@@ -506,7 +548,7 @@ class _HomeScreenState extends State<HomeScreen>
         }));
       } else {
         cameraController = null;
-        unawaited(controller.dispose());
+        unawaited(_runCleanupStep("Camera dispose", controller.dispose));
       }
     }
   }
@@ -574,25 +616,41 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _cleanupForDetach() async {
+    if (_detaching) return;
+    _detaching = true;
+    _isAppPaused = true;
+    _cameraRestartRequested = false;
+
     _stopPhraseLoop();
     talkTimer?.cancel();
+    talkTimer = null;
     incomingTimer?.cancel();
+    stateResetTimer?.cancel();
+    scaryRetryTimer?.cancel();
+    glitchTimer?.cancel();
     _speechRequestId++;
-    try {
+    _safeCancelVibration();
+
+    // Do not let a failed TTS stop or recording stop skip camera disposal.
+    await _runCleanupStep("Lifecycle TTS stop", () async {
       await tts.stop();
+    });
+    await _runCleanupStep("Lifecycle recording stop", () async {
       await _stopRecording(showSnackBar: false);
-      final controller = cameraController;
-      cameraController = null;
-      if (controller != null) await controller.dispose();
-    } catch (error, stackTrace) {
-      debugPrint("Lifecycle cleanup failed: $error");
-      debugPrintStack(stackTrace: stackTrace);
+    });
+
+    final controller = cameraController;
+    cameraController = null;
+    if (controller != null) {
+      await _runCleanupStep("Lifecycle camera dispose", controller.dispose);
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _isAppPaused = true;
+    _cameraRestartRequested = false;
     _speechRequestId++;
     incomingTimer?.cancel();
     talkTimer?.cancel();
@@ -604,10 +662,14 @@ class _HomeScreenState extends State<HomeScreen>
     shakeController.dispose();
     final controller = cameraController;
     cameraController = null;
-    if (controller != null) unawaited(controller.dispose());
-    unawaited(tts.stop());
-    unawaited(ringtonePlayer.dispose());
-    unawaited(audioRecorder.dispose());
+    if (controller != null) {
+      unawaited(_runCleanupStep("Dispose camera", controller.dispose));
+    }
+    unawaited(_runCleanupStep("Dispose TTS", () async {
+      await tts.stop();
+    }));
+    unawaited(_runCleanupStep("Dispose ringtone player", ringtonePlayer.dispose));
+    unawaited(_runCleanupStep("Dispose audio recorder", audioRecorder.dispose));
     super.dispose();
   }
 
