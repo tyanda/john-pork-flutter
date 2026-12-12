@@ -44,6 +44,13 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.2'
+      - name: Install NuGet CLI
+        shell: pwsh
+        run: |
+          $nugetDirectory = Join-Path $env:RUNNER_TEMP "nuget"
+          New-Item -ItemType Directory -Force -Path $nugetDirectory | Out-Null
+          Invoke-WebRequest -Uri "https://dist.nuget.org/win-x86-commandline/latest/nuget.exe" -OutFile (Join-Path $nugetDirectory "nuget.exe")
+          Add-Content -Path $env:GITHUB_PATH -Value $nugetDirectory
       - name: Generate Windows runner
         run: flutter create --platforms=windows .
       - name: Get dependencies
@@ -51,4 +58,8 @@ jobs:
       - name: Run tests
         run: flutter test
       - name: Build Windows
-        run: flutter build windows --release
+        shell: pwsh
+        run: |
+          $workspace = $env:GITHUB_WORKSPACE -replace '\\', '/'
+          $env:CMAKE_INSTALL_PREFIX = "$workspace/build/windows/x64/runner/Release"
+          flutter build windows --release
