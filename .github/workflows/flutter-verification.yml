@@ -22,8 +22,6 @@ jobs:
         with:
           channel: stable
           flutter-version: '3.50.2'
-      - name: Generate Web runner
-        run: flutter create --platforms=web .
       - name: Get dependencies
         run: flutter pub get
       - name: Analyze
@@ -51,8 +49,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $nugetDirectory | Out-Null
           Invoke-WebRequest -Uri "https://dist.nuget.org/win-x86-commandline/latest/nuget.exe" -OutFile (Join-Path $nugetDirectory "nuget.exe")
           Add-Content -Path $env:GITHUB_PATH -Value $nugetDirectory
-      - name: Generate Windows runner
-        run: flutter create --platforms=windows .
       - name: Get dependencies
         run: flutter pub get
       - name: Run tests
