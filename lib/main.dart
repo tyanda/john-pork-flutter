@@ -68,6 +68,8 @@ class _HomeScreenState extends State<HomeScreen>
   bool _cameraWasActiveBeforePause = false;
   bool _recordingWasActiveBeforePause = false;
   bool _pendingRecordingNotice = false;
+  final Map<String, int> _activeRecordingShares = {};
+  final Set<String> _pendingRecordingReleases = {};
   final CallLifecycleGuard _lifecycle = CallLifecycleGuard();
   CameraLifecycleState _cameraLifecycleState({int? availableCameraCount}) =>
       CameraLifecycleState(
@@ -339,7 +341,11 @@ class _HomeScreenState extends State<HomeScreen>
       final isValidFile = path != null && await isRecordingFileValid(path);
       if (!mounted) return;
       if (path != null && isValidFile) {
+        final previousPath = recordingPath;
         setState(() => recordingPath = path);
+        if (previousPath != null && previousPath != path) {
+          await _releaseRecordingPath(previousPath);
+        }
         if (showSnackBar) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(_recordingSavedMessage(path))),
@@ -724,13 +730,27 @@ class _HomeScreenState extends State<HomeScreen>
     unawaited(_runCleanupStep("Dispose TTS", _speechService.dispose));
     unawaited(_runCleanupStep("Dispose ringtone player", ringtonePlayer.dispose));
     unawaited(_runCleanupStep("Dispose recording service", _recordingService.dispose));
+    final lastRecordingPath = recordingPath;
+    if (lastRecordingPath != null) {
+      unawaited(_releaseRecordingPath(lastRecordingPath));
+    }
     super.dispose();
+  }
+
+  Future<void> _releaseRecordingPath(String path) async {
+    if (!kIsWeb || !path.startsWith("blob:")) return;
+    if ((_activeRecordingShares[path] ?? 0) > 0) {
+      _pendingRecordingReleases.add(path);
+      return;
+    }
+    await releaseRecordingFile(path);
   }
 
   Future<void> _shareRecording() async {
     final path = recordingPath;
     if (path == null || path.trim().isEmpty) return;
 
+    _activeRecordingShares.update(path, (count) => count + 1, ifAbsent: () => 1);
     try {
       await Share.shareXFiles([XFile(path)]);
     } catch (error, stackTrace) {
@@ -740,6 +760,16 @@ class _HomeScreenState extends State<HomeScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text("Не удалось поделиться записью: $error")),
         );
+      }
+    } finally {
+      final remainingShares = (_activeRecordingShares[path] ?? 1) - 1;
+      if (remainingShares <= 0) {
+        _activeRecordingShares.remove(path);
+        if (_pendingRecordingReleases.remove(path)) {
+          await releaseRecordingFile(path);
+        }
+      } else {
+        _activeRecordingShares[path] = remainingShares;
       }
     }
   }

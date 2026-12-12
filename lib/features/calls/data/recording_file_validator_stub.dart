@@ -1,3 +1,5 @@
-/// Web recording paths are browser-managed URLs, not local filesystem paths.
-/// A non-empty path is the strongest portable check exposed by record on Web.
+/// Fallback implementation for platforms without a specialized validator.
 Future<bool> isRecordingFileValid(String path) async => path.trim().isNotEmpty;
+
+/// No-op for platforms without browser-managed object URLs.
+Future<void> releaseRecordingFile(String path) async {}

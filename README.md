@@ -75,3 +75,12 @@ flutter build windows --release
 ## Примечание о разрешениях
 
 При записи требуется разрешение на микрофон. В браузере Web API записи и камеры доступны только в защищённом контексте (обычно HTTPS или localhost) и при разрешении пользователя.
+
+
+### Web recording storage
+
+Web recordings are browser-managed WAV Blob URLs, not filesystem paths. The
+application validates the Blob contents before making a recording available.
+A previous Blob URL is revoked when it is replaced or the screen is disposed.
+An in-progress share keeps its URL alive until the share/download operation
+finishes. Native recordings remain ordinary temporary files.
