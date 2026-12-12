@@ -20,6 +20,7 @@ class CallSpeechService {
   late final Future<void> _initialization;
 
   Future<void> _queue = Future<void>.value();
+  Future<void>? _stopOperation;
   int _requestId = 0;
   bool _enabled = true;
   bool _initialized = false;
@@ -49,6 +50,8 @@ class CallSpeechService {
     final requestId = ++_requestId;
     final operation = _queue.then((_) async {
       await _initialization;
+      final pendingStop = _stopOperation;
+      if (pendingStop != null) await pendingStop;
       if (!_isCurrent(requestId) || !_initialized) return;
 
       try {
@@ -81,6 +84,13 @@ class CallSpeechService {
   /// Invalidates all queued utterances before asking the platform to stop.
   Future<void> stop() async {
     _requestId++;
+    final operation = _stopEngineAfterInitialization();
+    _stopOperation = operation;
+    await operation;
+    if (identical(_stopOperation, operation)) _stopOperation = null;
+  }
+
+  Future<void> _stopEngineAfterInitialization() async {
     await _initialization;
     if (!_initialized) return;
     try {
