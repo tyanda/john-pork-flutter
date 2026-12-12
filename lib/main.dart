@@ -172,7 +172,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (mounted && !_isAppPaused) {
         setState(() {});
       } else {
-        await controller.dispose();
+        await _runCleanupStep("Camera dispose after initialization", controller.dispose);
         if (identical(cameraController, controller)) {
           cameraController = null;
         }
@@ -181,7 +181,7 @@ class _HomeScreenState extends State<HomeScreen>
       debugPrint("Camera init failed: $error");
       debugPrintStack(stackTrace: stackTrace);
       if (controller != null) {
-        await controller.dispose();
+        await _runCleanupStep("Camera dispose after initialization failure", controller.dispose);
       }
       if (identical(cameraController, controller)) {
         cameraController = null;
@@ -219,7 +219,7 @@ class _HomeScreenState extends State<HomeScreen>
     cameraController = null;
     try {
       if (previousController != null) {
-        await previousController.dispose();
+        await _runCleanupStep("Previous camera dispose", previousController.dispose);
       }
       if (!mounted || _isAppPaused) return;
 
@@ -236,7 +236,7 @@ class _HomeScreenState extends State<HomeScreen>
           isFrontCamera = nextCamera.lensDirection == CameraLensDirection.front;
         });
       } else {
-        await nextController.dispose();
+        await _runCleanupStep("Switched camera dispose", nextController.dispose);
         cameraController = null;
       }
     } catch (error, stackTrace) {
@@ -245,7 +245,7 @@ class _HomeScreenState extends State<HomeScreen>
       final failedController = cameraController;
       cameraController = null;
       if (failedController != null) {
-        await failedController.dispose();
+        await _runCleanupStep("Failed camera dispose", failedController.dispose);
       }
       if (mounted) setState(() {});
     } finally {
@@ -662,9 +662,11 @@ class _HomeScreenState extends State<HomeScreen>
 
     final controller = cameraController;
     cameraController = null;
-    if (controller != null) {
+    if (controller != null && !_cameraInitializing) {
       await _runCleanupStep("Lifecycle camera dispose", controller.dispose);
     }
+    // An in-flight camera operation owns its controller and will dispose it
+    // after its pending initialization/switch completes.
   }
 
   @override
