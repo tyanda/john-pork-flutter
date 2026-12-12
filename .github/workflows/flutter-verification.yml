@@ -65,3 +65,16 @@ jobs:
         run: flutter test
       - name: Build Windows
         run: flutter build windows --release
+      - name: Verify Windows bundle install path
+        shell: pwsh
+        run: |
+          $installScriptPath = "build/windows/x64/cmake_install.cmake"
+          $installScript = Get-Content $installScriptPath -Raw
+          $expectedPrefix = (Join-Path $env:GITHUB_WORKSPACE "build\windows\x64\runner\Release").Replace('\', '/')
+          if ($installScript -match '(?i)Program Files') {
+            throw "CMake still targets Program Files instead of the Flutter build bundle."
+          }
+          if (-not $installScript.Contains($expectedPrefix)) {
+            throw "CMake install script does not target the expected bundle directory: $expectedPrefix"
+          }
+          Write-Host "Verified CMake install destination: $expectedPrefix"
