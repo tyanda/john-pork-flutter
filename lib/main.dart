@@ -156,7 +156,8 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       // Enumerate cameras only when a video call is accepted.
       _cameras = await availableCameras();
-      if (!mounted || _isAppPaused || _cameras.isEmpty) return;
+      if (!mounted || _isAppPaused || _endingCall ||
+          callState != CallState.active || _cameras.isEmpty) return;
 
       final frontCameraIndex = _cameras.indexWhere(
         (item) => item.lensDirection == CameraLensDirection.front,
@@ -171,7 +172,8 @@ class _HomeScreenState extends State<HomeScreen>
       cameraController = controller;
       await controller.initialize();
 
-      if (mounted && !_isAppPaused) {
+      if (mounted && !_isAppPaused && !_endingCall &&
+          callState == CallState.active) {
         setState(() {});
       } else {
         await _runCleanupStep("Camera dispose after initialization", controller.dispose);
@@ -201,6 +203,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (mounted &&
         !_isAppPaused &&
         callState == CallState.active &&
+        !_endingCall &&
         callType == CallType.video &&
         cameraController?.value.isInitialized != true) {
       unawaited(initCamera());
@@ -222,7 +225,8 @@ class _HomeScreenState extends State<HomeScreen>
       if (previousController != null) {
         await _runCleanupStep("Previous camera dispose", previousController.dispose);
       }
-      if (!mounted || _isAppPaused) return;
+      if (!mounted || _isAppPaused || _endingCall ||
+          callState != CallState.active) return;
 
       final nextController = CameraController(
         nextCamera,
@@ -232,7 +236,8 @@ class _HomeScreenState extends State<HomeScreen>
       cameraController = nextController;
       await nextController.initialize();
 
-      if (mounted && !_isAppPaused) {
+      if (mounted && !_isAppPaused && !_endingCall &&
+          callState == CallState.active) {
         _cameraIndex = nextCameraIndex;
         setState(() {});
       } else {
@@ -439,6 +444,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> endCall() async {
     if (!mounted || _endingCall || callState != CallState.active) return;
     _endingCall = true;
+    _cameraRestartRequested = false;
     talkTimer?.cancel();
     _stopPhraseLoop();
     incomingTimer?.cancel();
@@ -457,9 +463,11 @@ class _HomeScreenState extends State<HomeScreen>
 
       final controller = cameraController;
       cameraController = null;
-      if (controller != null) {
+      if (controller != null && !_cameraInitializing) {
         await _runCleanupStep("Camera dispose", controller.dispose);
       }
+      // An in-flight camera operation owns its controller and will dispose it
+      // when it observes _endingCall after its pending await completes.
     } finally {
       _endingCall = false;
     }
