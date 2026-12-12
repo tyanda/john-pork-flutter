@@ -80,6 +80,77 @@ void main() {
 
       await tester.binding.setSurfaceSize(null);
     });
+    testWidgets('active audio screen stays within phone-sized viewports', (
+      tester,
+    ) async {
+      for (final size in _screenSizes) {
+        await tester.binding.setSurfaceSize(size);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SafeArea(
+                child: PhoneCallShell(
+                  forcePhoneFrame: true,
+                  child: ActiveAudioCallScreen(
+                    seconds: 42,
+                    isRecording: false,
+                    isGlitching: false,
+                    currentPhrase: 'Привет! Как дела?',
+                    onToggleRecording: () {},
+                    onEndCall: () {},
+                    onShareRecording: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'Active audio screen overflowed at $size',
+        );
+      }
+      await tester.binding.setSurfaceSize(null);
+    });
+
+    testWidgets('active video screen renders without camera and without overflow', (
+      tester,
+    ) async {
+      for (final size in _screenSizes) {
+        await tester.binding.setSurfaceSize(size);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SafeArea(
+                child: PhoneCallShell(
+                  forcePhoneFrame: true,
+                  child: ActiveVideoCallScreen(
+                    seconds: 42,
+                    isRecording: false,
+                    isGlitching: false,
+                    currentPhrase: 'Привет! Как дела?',
+                    cameraController: null,
+                    onToggleRecording: () {},
+                    onEndCall: () {},
+                    onFlipCamera: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester.takeException(),
+          isNull,
+          reason: 'Active video screen overflowed at $size',
+        );
+      }
+      await tester.binding.setSurfaceSize(null);
+    });
+
     testWidgets('phone shell stays inside desktop viewport sizes', (tester) async {
       for (final size in _screenSizes) {
         await tester.binding.setSurfaceSize(size);
