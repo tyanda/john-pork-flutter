@@ -808,10 +808,13 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Colors.black,
       body: AnimatedContainer(
-        duration: Duration(milliseconds: 300),
+        duration: const Duration(milliseconds: 300),
         color: isGlitching ? Colors.red.shade900 : Colors.black,
-        child: SafeArea(child: _buildCurrentScreen()),
+        child: PhoneCallShell(
+          child: SafeArea(child: _buildCurrentScreen()),
+        ),
       ),
     );
   }
