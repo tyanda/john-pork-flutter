@@ -64,8 +64,4 @@ jobs:
       - name: Run tests
         run: flutter test
       - name: Build Windows
-        shell: pwsh
-        run: |
-          $workspace = $env:GITHUB_WORKSPACE -replace '\\', '/'
-          $env:CMAKE_INSTALL_PREFIX = "$workspace/build/windows/x64/runner/Release"
-          flutter build windows --release
+        run: flutter build windows --release
