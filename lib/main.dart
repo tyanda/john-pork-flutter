@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'features/calls/application/call_lifecycle_guard.dart';
 import 'features/calls/domain/call_models.dart';
 import 'features/calls/data/call_phrases.dart';
 import 'features/calls/data/recording_file_validator.dart';
@@ -64,8 +65,9 @@ class _HomeScreenState extends State<HomeScreen>
   bool _cameraWasActiveBeforePause = false;
   bool _recordingWasActiveBeforePause = false;
   bool _pendingRecordingNotice = false;
-  bool _isAppPaused = false;
-  int _appLifecycleGeneration = 0;
+  final CallLifecycleGuard _lifecycle = CallLifecycleGuard();
+  bool get _isAppPaused => _lifecycle.isPaused;
+  int get _appLifecycleGeneration => _lifecycle.generation;
   int _phraseLoopGeneration = 0;
   int _speechRequestId = 0;
   Future<void> _speechQueue = Future<void>.value();
@@ -596,8 +598,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _handleAppPaused() {
     if (_isAppPaused) return;
-    _isAppPaused = true;
-    _appLifecycleGeneration++;
+    _lifecycle.pause();
     _cameraWasActiveBeforePause = callState == CallState.active &&
         callType == CallType.video &&
         (cameraController?.value.isInitialized == true || _cameraInitializing);
@@ -644,8 +645,8 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _handleAppResumed() async {
-    if (!mounted || _detaching) return;
-    _isAppPaused = false;
+    if (!mounted || _detaching || !_isAppPaused) return;
+    final resumeGeneration = _lifecycle.resume();
     if (callState == CallState.ended) {
       setState(() => isGlitching = false);
       shakeController.stop();
@@ -690,11 +691,21 @@ class _HomeScreenState extends State<HomeScreen>
       }
     }
     final recordingStop = _recordingStopAfterPause;
+    if (!_lifecycle.isCurrent(resumeGeneration) ||
+        !mounted ||
+        callState != CallState.active) {
+      return;
+    }
     if (recordingStop != null) {
       await recordingStop;
       _recordingStopAfterPause = null;
+      if (!_lifecycle.isCurrent(resumeGeneration)) return;
     }
-    if (!mounted || callState != CallState.active) return;
+    if (!_lifecycle.isCurrent(resumeGeneration) ||
+        !mounted ||
+        callState != CallState.active) {
+      return;
+    }
     _cameraWasActiveBeforePause = false;
     _recordingWasActiveBeforePause = false;
     if (_pendingRecordingNotice && recordingPath != null) {
@@ -706,15 +717,18 @@ class _HomeScreenState extends State<HomeScreen>
     if (voiceEnabled && currentPhrase.isNotEmpty) {
       await speak(currentPhrase);
     }
-    if (!mounted || callState != CallState.active) return;
+    if (!_lifecycle.isCurrent(resumeGeneration) ||
+        !mounted ||
+        callState != CallState.active) {
+      return;
+    }
     _startPhraseLoop();
   }
 
   Future<void> _cleanupForDetach() async {
     if (_detaching) return;
     _detaching = true;
-    _isAppPaused = true;
-    _appLifecycleGeneration++;
+    _lifecycle.invalidate();
     _cameraRestartRequested = false;
 
     _stopPhraseLoop();
@@ -748,8 +762,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _isAppPaused = true;
-    _appLifecycleGeneration++;
+    _lifecycle.invalidate();
     _cameraRestartRequested = false;
     _speechRequestId++;
     incomingTimer?.cancel();
