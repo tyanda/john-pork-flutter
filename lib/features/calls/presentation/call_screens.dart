@@ -31,10 +31,10 @@ class PhoneCallShell extends StatelessWidget {
         const phoneAspectRatio = 9 / 19.5;
         final widthFromHeight =
             (maxHeight - 28).clamp(0.0, double.infinity) * phoneAspectRatio;
-        final phoneWidth = math.min(
-          430.0,
-          math.min(maxWidth - 32, widthFromHeight),
-        ).clamp(220.0, 430.0);
+        final phoneWidth = math
+            .min(430.0, math.min(maxWidth - 32, widthFromHeight))
+            .clamp(1.0, 430.0)
+            .toDouble();
         final phoneHeight = phoneWidth / phoneAspectRatio;
 
         return DecoratedBox(
@@ -221,7 +221,9 @@ class CallIdleScreen extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(20, compact ? 12 : 20, 20, 18),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: math.max(0, constraints.maxHeight - (compact ? 30 : 38)),
+              minHeight: math
+                  .max(0, constraints.maxHeight - (compact ? 30 : 38))
+                  .toDouble(),
             ),
             child: Center(
               child: ConstrainedBox(
