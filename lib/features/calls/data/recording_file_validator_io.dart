@@ -1,6 +1,6 @@
 import 'dart:io';
 
-/// A recording is valid only when the output exists and contains data.
+/// A native recording is valid only when the file exists and contains data.
 Future<bool> isRecordingFileValid(String path) async {
   if (path.trim().isEmpty) return false;
   try {
@@ -10,3 +10,6 @@ Future<bool> isRecordingFileValid(String path) async {
     return false;
   }
 }
+
+/// Native recordings are real temporary files, not object URLs.
+Future<void> releaseRecordingFile(String path) async {}
