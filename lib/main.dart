@@ -70,6 +70,7 @@ class _HomeScreenState extends State<HomeScreen>
   int seconds = 0;
 
   late FlutterTts tts;
+  late final Future<void> _ttsInitialization;
   late AudioPlayer ringtonePlayer;
   CameraController? cameraController;
   AudioRecorder audioRecorder = AudioRecorder();
@@ -87,7 +88,7 @@ class _HomeScreenState extends State<HomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     tts = FlutterTts();
-    initTts();
+    _ttsInitialization = initTts();
     ringtonePlayer = AudioPlayer();
     pulseController = AnimationController(vsync: this, duration: Duration(milliseconds: 1000))
       ..repeat(reverse: true);
@@ -418,7 +419,8 @@ class _HomeScreenState extends State<HomeScreen>
       // Each cleanup operation is isolated so one plugin failure cannot prevent
       // the remaining resources from being released.
       await _runCleanupStep("TTS stop", () async {
-        await tts.stop();
+        await _ttsInitialization;
+      await tts.stop();
       });
       await _runCleanupStep("Recording stop", () async {
         await _stopRecording();
@@ -475,6 +477,7 @@ class _HomeScreenState extends State<HomeScreen>
     _speechQueue = _speechQueue.catchError((Object error) {
       debugPrint("Previous speech operation failed: $error");
     }).then((_) async {
+      await _ttsInitialization;
       if (!mounted || requestId != _speechRequestId || !voiceEnabled) return;
       try {
         if (!mounted || requestId != _speechRequestId) return;
@@ -530,6 +533,7 @@ class _HomeScreenState extends State<HomeScreen>
     glitchTimer?.cancel();
     _speechRequestId++;
     unawaited(_runCleanupStep("TTS stop", () async {
+      await _ttsInitialization;
       await tts.stop();
     }));
     _safeCancelVibration();
@@ -633,6 +637,7 @@ class _HomeScreenState extends State<HomeScreen>
 
     // Do not let a failed TTS stop or recording stop skip camera disposal.
     await _runCleanupStep("Lifecycle TTS stop", () async {
+      await _ttsInitialization;
       await tts.stop();
     });
     await _runCleanupStep("Lifecycle recording stop", () async {
@@ -666,6 +671,7 @@ class _HomeScreenState extends State<HomeScreen>
       unawaited(_runCleanupStep("Dispose camera", controller.dispose));
     }
     unawaited(_runCleanupStep("Dispose TTS", () async {
+      await _ttsInitialization;
       await tts.stop();
     }));
     unawaited(_runCleanupStep("Dispose ringtone player", ringtonePlayer.dispose));
