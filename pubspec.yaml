@@ -14,6 +14,8 @@ dependencies:
   audioplayers: ^6.0.0
   vibration: ^2.0.0
   camera: ^0.10.5+9
+  # The Windows camera implementation is unendorsed and must be added explicitly.
+  camera_windows: ^0.3.1
   permission_handler: ^11.3.1
   path_provider: ^2.1.3
   share_plus: ^10.0.2
