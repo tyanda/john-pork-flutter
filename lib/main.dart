@@ -262,15 +262,29 @@ class _HomeScreenState extends State<HomeScreen>
 
     _recordingBusy = true;
     try {
-      final permission = await Permission.microphone.request();
-      if (!mounted || _isAppPaused || !permission.isGranted) return;
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
+      late final String path;
+      late final RecordConfig config;
 
-      final directory = await getTemporaryDirectory();
+      if (kIsWeb) {
+        // The Web recorder asks for microphone access through getUserMedia and
+        // returns a browser-managed Blob URL, not a local filesystem path.
+        path = "john_pork_$timestamp.wav";
+        config = const RecordConfig(encoder: AudioEncoder.wav);
+      } else {
+        final permission = await Permission.microphone.request();
+        if (!mounted || _isAppPaused || !permission.isGranted) return;
+
+        final directory = await getTemporaryDirectory();
+        if (!mounted || _isAppPaused) return;
+        path = "${directory.path}/john_pork_$timestamp.m4a";
+        config = const RecordConfig();
+      }
+
       if (!mounted || _isAppPaused) return;
-      final path = "${directory.path}/john_pork_${DateTime.now().millisecondsSinceEpoch}.m4a";
-      await audioRecorder.start(RecordConfig(), path: path);
+      await audioRecorder.start(config, path: path);
       if (!mounted || _isAppPaused) {
-        // The permission or recorder startup completed after the app was paused.
+        // The recorder may finish starting after the app has been paused.
         // Stop immediately rather than recording in the background.
         await audioRecorder.stop();
         return;
