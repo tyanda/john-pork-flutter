@@ -110,20 +110,24 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _safeVibrate() {
     if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows) return;
-    try {
-      Vibration.vibrate(pattern: [0, 500, 500]);
-    } catch (error) {
-      debugPrint("Vibration unavailable: $error");
-    }
+    unawaited(
+      Vibration.vibrate(pattern: [0, 500, 500]).catchError(
+        (Object error, StackTrace stackTrace) {
+          debugPrint("Vibration unavailable: $error");
+          debugPrintStack(stackTrace: stackTrace);
+        },
+      ),
+    );
   }
 
   void _safeCancelVibration() {
     if (kIsWeb || defaultTargetPlatform == TargetPlatform.windows) return;
-    try {
-      Vibration.cancel();
-    } catch (error) {
-      debugPrint("Vibration cancellation failed: $error");
-    }
+    unawaited(
+      Vibration.cancel().catchError((Object error, StackTrace stackTrace) {
+        debugPrint("Vibration cancellation failed: $error");
+        debugPrintStack(stackTrace: stackTrace);
+      }),
+    );
   }
 
   Future<void> _runCleanupStep(
@@ -340,7 +344,7 @@ class _HomeScreenState extends State<HomeScreen>
   Future<void> acceptCall() async {
     if (!mounted || callState != CallState.incoming) return;
     incomingTimer?.cancel();
-    ringtonePlayer.stop();
+    unawaited(_runCleanupStep("Ringtone stop", ringtonePlayer.stop));
     setState(() {
       callState = CallState.active;
       seconds = 0;
@@ -364,7 +368,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   void declineCall() {
     incomingTimer?.cancel();
-    ringtonePlayer.stop();
+    unawaited(_runCleanupStep("Ringtone stop", ringtonePlayer.stop));
     _safeCancelVibration();
     setState(() {
       rejectCount++;
