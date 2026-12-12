@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:math';
 import 'features/calls/application/call_lifecycle_guard.dart';
+import 'features/calls/application/call_speech_service.dart';
+import 'features/calls/data/flutter_tts_speech_engine.dart';
 import 'features/calls/domain/call_models.dart';
 import 'features/calls/data/call_phrases.dart';
 import 'features/calls/data/recording_file_validator.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:vibration/vibration.dart';
 import 'package:camera/camera.dart';
@@ -69,12 +70,9 @@ class _HomeScreenState extends State<HomeScreen>
   bool get _isAppPaused => _lifecycle.isPaused;
   int get _appLifecycleGeneration => _lifecycle.generation;
   int _phraseLoopGeneration = 0;
-  int _speechRequestId = 0;
-  Future<void> _speechQueue = Future<void>.value();
+  late final CallSpeechService _speechService;
   int seconds = 0;
 
-  late FlutterTts tts;
-  late final Future<void> _ttsInitialization;
   late AudioPlayer ringtonePlayer;
   CameraController? cameraController;
   AudioRecorder audioRecorder = AudioRecorder();
@@ -91,25 +89,11 @@ class _HomeScreenState extends State<HomeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    tts = FlutterTts();
-    _ttsInitialization = initTts();
+    _speechService = CallSpeechService(engine: FlutterTtsSpeechEngine());
     ringtonePlayer = AudioPlayer();
     pulseController = AnimationController(vsync: this, duration: Duration(milliseconds: 1000))
       ..repeat(reverse: true);
     shakeController = AnimationController(vsync: this, duration: Duration(milliseconds: 120));
-  }
-
-  Future<void> initTts() async {
-    try {
-      await tts.setLanguage("ru-RU");
-      await tts.setPitch(0.7);
-      await tts.setSpeechRate(0.9);
-      await tts.setVolume(1.0);
-      await tts.awaitSpeakCompletion(true);
-    } catch (error, stackTrace) {
-      debugPrint("TTS initialization failed: $error");
-      debugPrintStack(stackTrace: stackTrace);
-    }
   }
 
   void _safeVibrate() {
@@ -490,15 +474,11 @@ class _HomeScreenState extends State<HomeScreen>
     talkTimer?.cancel();
     _stopPhraseLoop();
     incomingTimer?.cancel();
-    _speechRequestId++;
 
     try {
       // Each cleanup operation is isolated so one plugin failure cannot prevent
       // the remaining resources from being released.
-      await _runCleanupStep("TTS stop", () async {
-        await _ttsInitialization;
-        await tts.stop();
-      });
+      await _runCleanupStep("TTS stop", _speechService.stop);
       await _runCleanupStep("Recording stop", () async {
         await _stopRecording();
       });
@@ -552,26 +532,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> speak(String text, {bool scary = false}) {
     if (!voiceEnabled || !mounted) return Future<void>.value();
-    final requestId = ++_speechRequestId;
-    _speechQueue = _speechQueue.catchError((Object error) {
-      debugPrint("Previous speech operation failed: $error");
-    }).then((_) async {
-      await _ttsInitialization;
-      if (!mounted || requestId != _speechRequestId || !voiceEnabled) return;
-      try {
-        if (!mounted || requestId != _speechRequestId) return;
-        await tts.setPitch(scary ? 0.5 : 0.7);
-        await tts.setSpeechRate(scary ? 0.75 : 0.9);
-        await tts.setLanguage("ru-RU");
-        if (mounted && requestId == _speechRequestId) {
-          await tts.speak(text);
-        }
-      } catch (error, stackTrace) {
-        debugPrint("TTS operation failed: $error");
-        debugPrintStack(stackTrace: stackTrace);
-      }
-    });
-    return _speechQueue;
+    return _speechService.speak(text, scary: scary);
   }
 
   @override
@@ -615,11 +576,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (mounted) setState(() {});
     }
     shakeController.stop();
-    _speechRequestId++;
-    unawaited(_runCleanupStep("TTS stop", () async {
-      await _ttsInitialization;
-      await tts.stop();
-    }));
+    unawaited(_runCleanupStep("TTS stop", _speechService.stop));
     _safeCancelVibration();
     if (_recordingWasActiveBeforePause) {
       _recordingStopAfterPause = _runCleanupStep("Recording stop", () async {
@@ -738,14 +695,10 @@ class _HomeScreenState extends State<HomeScreen>
     stateResetTimer?.cancel();
     scaryRetryTimer?.cancel();
     glitchTimer?.cancel();
-    _speechRequestId++;
     _safeCancelVibration();
 
     // Do not let a failed TTS stop or recording stop skip camera disposal.
-    await _runCleanupStep("Lifecycle TTS stop", () async {
-      await _ttsInitialization;
-      await tts.stop();
-    });
+    await _runCleanupStep("Lifecycle TTS stop", _speechService.stop);
     await _runCleanupStep("Lifecycle recording stop", () async {
       await _stopRecording(showSnackBar: false);
     });
@@ -764,7 +717,6 @@ class _HomeScreenState extends State<HomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     _lifecycle.invalidate();
     _cameraRestartRequested = false;
-    _speechRequestId++;
     incomingTimer?.cancel();
     talkTimer?.cancel();
     phraseTimer?.cancel();
@@ -780,10 +732,7 @@ class _HomeScreenState extends State<HomeScreen>
     }
     // When initialization or a camera switch is in flight, that operation
     // remains responsible for disposing its controller after its await point.
-    unawaited(_runCleanupStep("Dispose TTS", () async {
-      await _ttsInitialization;
-      await tts.stop();
-    }));
+    unawaited(_runCleanupStep("Dispose TTS", _speechService.dispose));
     unawaited(_runCleanupStep("Dispose ringtone player", ringtonePlayer.dispose));
     unawaited(_runCleanupStep("Dispose audio recorder", audioRecorder.dispose));
     super.dispose();
@@ -897,7 +846,10 @@ class _HomeScreenState extends State<HomeScreen>
           SizedBox(height: 16),
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             _switchTile("😱 Страшный", scaryMode, (v) => setState(() => scaryMode = v)),
-            _switchTile("🔊 Голос", voiceEnabled, (v) => setState(() => voiceEnabled = v)),
+            _switchTile("🔊 Голос", voiceEnabled, (v) {
+              setState(() => voiceEnabled = v);
+              unawaited(_speechService.setEnabled(v));
+            }),
           ]),
         ],
       ),
