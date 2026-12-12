@@ -697,6 +697,23 @@ class _HomeScreenState extends State<HomeScreen>
     super.dispose();
   }
 
+  Future<void> _shareRecording() async {
+    final path = recordingPath;
+    if (path == null || path.trim().isEmpty) return;
+
+    try {
+      await Share.shareXFiles([XFile(path)]);
+    } catch (error, stackTrace) {
+      debugPrint("Recording share failed: $error");
+      debugPrintStack(stackTrace: stackTrace);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text("Не удалось поделиться записью: $error")),
+        );
+      }
+    }
+  }
+
   String formatTime(int s) {
     int m = s ~/ 60;
     int sec = s % 60;
@@ -897,9 +914,7 @@ class _HomeScreenState extends State<HomeScreen>
         SizedBox(width: 24),
         _callButton(Icons.call_end, Colors.red, endCall, size: 72),
         SizedBox(width: 24),
-        _smallButton(Icons.share, () {
-          if (recordingPath != null) Share.shareXFiles([XFile(recordingPath!)]);
-        }),
+        _smallButton(Icons.share, _shareRecording),
       ]),
       SizedBox(height: 30),
     ]);
@@ -991,7 +1006,7 @@ class _HomeScreenState extends State<HomeScreen>
         ElevatedButton.icon(
             icon: Icon(Icons.share),
             label: Text("Поделиться записью"),
-            onPressed: () => Share.shareXFiles([XFile(recordingPath!)])),
+            onPressed: _shareRecording),
       SizedBox(height: 16),
       ElevatedButton(
           onPressed: () => setState(() => callState = CallState.idle), child: Text("На главный"))
