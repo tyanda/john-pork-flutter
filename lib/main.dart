@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 import 'features/calls/application/call_lifecycle_guard.dart';
+import 'features/calls/application/call_recording_service.dart';
+import 'features/calls/data/audio_recorder_engine.dart';
 import 'features/calls/application/call_speech_service.dart';
 import 'features/calls/data/flutter_tts_speech_engine.dart';
 import 'features/calls/domain/call_models.dart';
@@ -14,7 +16,6 @@ import 'package:camera/camera.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:record/record.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -59,7 +60,7 @@ class _HomeScreenState extends State<HomeScreen>
   Timer? glitchTimer;
   bool _cameraInitializing = false;
   bool _cameraRestartRequested = false;
-  bool _recordingBusy = false;
+  late final CallRecordingService _recordingService;
   bool _detaching = false;
   Future<void>? _recordingStopAfterPause;
   List<CameraDescription> _cameras = [];
@@ -75,7 +76,6 @@ class _HomeScreenState extends State<HomeScreen>
 
   late AudioPlayer ringtonePlayer;
   CameraController? cameraController;
-  AudioRecorder audioRecorder = AudioRecorder();
   String? recordingPath;
 
   String currentPhrase = "";
@@ -90,6 +90,7 @@ class _HomeScreenState extends State<HomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _speechService = CallSpeechService(engine: FlutterTtsSpeechEngine());
+    _recordingService = CallRecordingService(engine: AudioRecorderEngine());
     ringtonePlayer = AudioPlayer();
     pulseController = AnimationController(vsync: this, duration: Duration(milliseconds: 1000))
       ..repeat(reverse: true);
@@ -265,29 +266,28 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> toggleRecording() async {
-    if (!mounted) return;
-    if (isRecording) {
+    if (!mounted || _isAppPaused || _endingCall || callState != CallState.active) {
+      return;
+    }
+    if (isRecording || _recordingService.isRecording) {
       await _stopRecording();
       return;
     }
-    if (_recordingBusy) return;
 
-    _recordingBusy = true;
     final lifecycleGeneration = _appLifecycleGeneration;
     try {
       final timestamp = DateTime.now().millisecondsSinceEpoch;
       late final String path;
-      late final RecordConfig config;
 
       if (kIsWeb) {
-        // The Web recorder asks for microphone access through getUserMedia and
-        // returns a browser-managed Blob URL, not a local filesystem path.
+        // The Web recorder returns a browser-managed Blob URL, not a file path.
         path = "john_pork_$timestamp.wav";
-        config = const RecordConfig(encoder: AudioEncoder.wav);
       } else {
         final permission = await Permission.microphone.request();
         if (!mounted ||
             _isAppPaused ||
+            _endingCall ||
+            callState != CallState.active ||
             lifecycleGeneration != _appLifecycleGeneration ||
             !permission.isGranted) {
           return;
@@ -296,28 +296,27 @@ class _HomeScreenState extends State<HomeScreen>
         final directory = await getTemporaryDirectory();
         if (!mounted ||
             _isAppPaused ||
+            _endingCall ||
+            callState != CallState.active ||
             lifecycleGeneration != _appLifecycleGeneration) {
           return;
         }
         path = "${directory.path}/john_pork_$timestamp.m4a";
-        config = const RecordConfig();
       }
 
-      if (!mounted ||
-          _isAppPaused ||
-          lifecycleGeneration != _appLifecycleGeneration) {
-        return;
-      }
-      await audioRecorder.start(config, path: path);
-      if (!mounted ||
-          _isAppPaused ||
-          lifecycleGeneration != _appLifecycleGeneration) {
-        // The recorder may finish starting after the app has been paused.
-        // Stop immediately rather than recording in the background.
-        await audioRecorder.stop();
-        return;
-      }
-      setState(() => isRecording = true);
+      final started = await _recordingService.start(
+        path: path,
+        format: kIsWeb ? RecordingFormat.wav : RecordingFormat.native,
+        canContinue: () =>
+            mounted &&
+            !_isAppPaused &&
+            !_endingCall &&
+            !_detaching &&
+            callState == CallState.active &&
+            lifecycleGeneration == _appLifecycleGeneration,
+      );
+      if (!mounted) return;
+      if (started) setState(() => isRecording = true);
     } catch (error, stackTrace) {
       debugPrint("Recording start failed: $error");
       debugPrintStack(stackTrace: stackTrace);
@@ -326,8 +325,6 @@ class _HomeScreenState extends State<HomeScreen>
           SnackBar(content: Text("Ошибка записи: $error")),
         );
       }
-    } finally {
-      _recordingBusy = false;
     }
   }
 
@@ -336,18 +333,10 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _stopRecording({bool showSnackBar = true}) async {
-    while (_recordingBusy) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      if (!mounted) return;
-    }
-    if (!isRecording) return;
-
-    _recordingBusy = true;
     try {
-      final path = await audioRecorder.stop();
+      final path = await _recordingService.stop();
       if (!mounted) return;
-      // The recorder is stopped even if validation later fails.
-      setState(() => isRecording = false);
+      if (isRecording) setState(() => isRecording = false);
       final isValidFile = path != null && await isRecordingFileValid(path);
       if (!mounted) return;
       if (path != null && isValidFile) {
@@ -364,12 +353,11 @@ class _HomeScreenState extends State<HomeScreen>
       debugPrint("Recording stop failed: $error");
       debugPrintStack(stackTrace: stackTrace);
       if (mounted) {
+        setState(() => isRecording = false);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text("Ошибка остановки записи: $error")),
         );
       }
-    } finally {
-      _recordingBusy = false;
     }
   }
 
@@ -563,7 +551,9 @@ class _HomeScreenState extends State<HomeScreen>
     _cameraWasActiveBeforePause = callState == CallState.active &&
         callType == CallType.video &&
         (cameraController?.value.isInitialized == true || _cameraInitializing);
-    _recordingWasActiveBeforePause = isRecording;
+    _recordingWasActiveBeforePause =
+        isRecording || _recordingService.isRecording || _recordingService.isStarting;
+    _recordingService.cancelPendingStart();
     talkTimer?.cancel();
     talkTimer = null;
     _stopPhraseLoop();
@@ -734,7 +724,7 @@ class _HomeScreenState extends State<HomeScreen>
     // remains responsible for disposing its controller after its await point.
     unawaited(_runCleanupStep("Dispose TTS", _speechService.dispose));
     unawaited(_runCleanupStep("Dispose ringtone player", ringtonePlayer.dispose));
-    unawaited(_runCleanupStep("Dispose audio recorder", audioRecorder.dispose));
+    unawaited(_runCleanupStep("Dispose recording service", _recordingService.dispose));
     super.dispose();
   }
 
