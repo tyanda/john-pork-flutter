@@ -1,7 +1,152 @@
+import 'dart:math' as math;
+
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/call_models.dart';
+
+class PhoneCallShell extends StatelessWidget {
+  const PhoneCallShell({super.key, required this.child, this.forcePhoneFrame});
+
+  final Widget child;
+  final bool? forcePhoneFrame;
+
+  bool _shouldShowPhoneFrame(double width) {
+    if (forcePhoneFrame != null) return forcePhoneFrame!;
+    if (kIsWeb) return width >= 600;
+    return defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.macOS ||
+        defaultTargetPlatform == TargetPlatform.linux;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth;
+        final maxHeight = constraints.maxHeight;
+        if (!_shouldShowPhoneFrame(maxWidth)) return child;
+
+        const phoneAspectRatio = 9 / 19.5;
+        final widthFromHeight =
+            (maxHeight - 28).clamp(0.0, double.infinity) * phoneAspectRatio;
+        final phoneWidth = math.min(
+          430.0,
+          math.min(maxWidth - 32, widthFromHeight),
+        ).clamp(220.0, 430.0);
+        final phoneHeight = phoneWidth / phoneAspectRatio;
+
+        return DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0, -0.15),
+              radius: 1.15,
+              colors: [Color(0xFF252832), Color(0xFF090A0D)],
+            ),
+          ),
+          child: Center(
+            child: Container(
+              width: phoneWidth,
+              height: phoneHeight,
+              padding: const EdgeInsets.all(7),
+              decoration: BoxDecoration(
+                color: const Color(0xFF181A20),
+                borderRadius: BorderRadius.circular(48),
+                border: Border.all(color: const Color(0xFF555A64), width: 1.2),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black87,
+                    blurRadius: 34,
+                    spreadRadius: 3,
+                    offset: Offset(0, 18),
+                  ),
+                  BoxShadow(color: Color(0x335E6574), blurRadius: 2, spreadRadius: 1),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(40),
+                child: ColoredBox(
+                  color: Colors.black,
+                  child: Column(
+                    children: [
+                      const _PhoneStatusBar(),
+                      Expanded(child: child),
+                      const SizedBox(height: 14),
+                      Container(
+                        width: 104,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PhoneStatusBar extends StatelessWidget {
+  const _PhoneStatusBar();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 35,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          const Positioned(
+            left: 21,
+            top: 9,
+            child: Text(
+              '9:41',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ),
+          Positioned(
+            top: 5,
+            child: Container(
+              width: 82,
+              height: 23,
+              decoration: BoxDecoration(
+                color: Colors.black,
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+          ),
+          const Positioned(
+            right: 19,
+            top: 8,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.signal_cellular_alt, color: Colors.white, size: 14),
+                SizedBox(width: 4),
+                Icon(Icons.wifi, color: Colors.white, size: 14),
+                SizedBox(width: 4),
+                Icon(Icons.battery_full, color: Colors.white, size: 17),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class CallIdleScreen extends StatelessWidget {
   const CallIdleScreen({
@@ -29,18 +174,19 @@ class CallIdleScreen extends StatelessWidget {
     final active = callType == type;
     return GestureDetector(
       onTap: () => onCallTypeChanged(type),
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
           color: active ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Center(
           child: Text(
             label,
             style: TextStyle(
-              color: active ? Colors.black : Colors.white,
-              fontWeight: FontWeight.bold,
+              color: active ? Colors.black : Colors.white70,
+              fontWeight: FontWeight.w700,
               fontSize: 13,
             ),
           ),
@@ -51,9 +197,10 @@ class CallIdleScreen extends StatelessWidget {
 
   Widget _switchTile(String label, bool value, ValueChanged<bool> onChanged) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12)),
-        const SizedBox(width: 6),
+        Text(label, style: const TextStyle(fontSize: 11, color: Colors.white70)),
+        const SizedBox(width: 4),
         Switch(
           value: value,
           onChanged: onChanged,
@@ -68,132 +215,160 @@ class CallIdleScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final availableHeight = constraints.hasBoundedHeight
-            ? constraints.maxHeight
-            : 720.0;
-        final availableWidth = constraints.hasBoundedWidth
-            ? constraints.maxWidth
-            : 720.0;
-        final isCompact = availableHeight < 620 || availableWidth < 520;
-        final horizontalPadding = availableWidth < 520 ? 16.0 : 24.0;
-        final previewWidth = (availableWidth - horizontalPadding * 2)
-            .clamp(0.0, 480.0)
-            .toDouble();
-        final minContentHeight =
-            (availableHeight - 32).clamp(0.0, double.infinity).toDouble();
-
+        final compact = constraints.maxHeight < 610 || constraints.maxWidth < 350;
+        final previewWidth = math.min(constraints.maxWidth - 44, 230.0);
         return SingleChildScrollView(
-          padding: EdgeInsets.symmetric(
-            horizontal: horizontalPadding,
-            vertical: 16,
-          ),
+          padding: EdgeInsets.fromLTRB(20, compact ? 12 : 20, 20, 18),
           child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: minContentHeight),
+            constraints: BoxConstraints(
+              minHeight: math.max(0, constraints.maxHeight - (compact ? 30 : 38)),
+            ),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
+                constraints: const BoxConstraints(maxWidth: 350),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      "JOHN PORK",
-                      style: TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 2,
+                    Column(
+                      children: [
+                        const Text(
+                          'JOHN PORK',
+                          style: TextStyle(
+                            fontSize: 25,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 2.0,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        const Text(
+                          'FACETIME • ВИДЕОЗВОНКИ',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: Colors.white54,
+                            letterSpacing: 1.2,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        SizedBox(height: compact ? 14 : 20),
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.white10,
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(child: _tabButton('Аудио', CallType.audio)),
+                              Expanded(child: _tabButton('Видео', CallType.video)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: compact ? 14 : 18),
+                    SizedBox(
+                      width: previewWidth,
+                      child: AspectRatio(
+                        aspectRatio: 0.78,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(25),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Image.asset(
+                                'assets/john_pork_audio.jpg',
+                                fit: BoxFit.cover,
+                                alignment: Alignment.topCenter,
+                              ),
+                              const DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [Colors.transparent, Color(0xAA000000)],
+                                    stops: [0.55, 1],
+                                  ),
+                                ),
+                              ),
+                              const Positioned(
+                                left: 16,
+                                right: 16,
+                                bottom: 15,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'John Pork',
+                                      style: TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    SizedBox(height: 3),
+                                    Text(
+                                      '+1 (555) PORK-01',
+                                      style: TextStyle(color: Colors.white70, fontSize: 11),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    const Text(
-                      "ЗВОНИТ • FLUTTER",
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w900,
-                        color: Colors.pinkAccent,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      "v2.0 с камерой и записью",
-                      style: TextStyle(color: Colors.white54, fontSize: 12),
-                    ),
-                    SizedBox(height: isCompact ? 12 : 18),
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Colors.white10,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(child: _tabButton("📞 Аудио", CallType.audio)),
-                          Expanded(child: _tabButton("📹 Видео", CallType.video)),
-                        ],
-                      ),
-                    ),
-                    SizedBox(height: isCompact ? 12 : 16),
-                    Center(
-                      child: SizedBox(
-                        width: previewWidth,
-                        child: AspectRatio(
-                          aspectRatio: 16 / 9,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(20),
-                            child: Image.asset(
-                              "assets/john_pork_video.jpg",
-                              width: double.infinity,
-                              fit: BoxFit.cover,
-                              alignment: Alignment.center,
+                    SizedBox(height: compact ? 14 : 18),
+                    Column(
+                      children: [
+                        SizedBox(
+                          width: double.infinity,
+                          height: 54,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF32C65A),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: onWaitForCall,
+                            child: const Text(
+                              'ЖДАТЬ ЗВОНКА',
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                    SizedBox(height: isCompact ? 16 : 20),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 56,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.green,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 50,
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Colors.white24),
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: onPlaceCall,
+                            child: const Text(
+                              'ПОЗВОНИТЬ САМОМУ',
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                            ),
                           ),
                         ),
-                        onPressed: onWaitForCall,
-                        child: const Text(
-                          "ЖДАТЬ ЗВОНКА",
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
+                      ],
                     ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.white12,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                        onPressed: onPlaceCall,
-                        child: const Text("ПОЗВОНИТЬ САМОМУ"),
-                      ),
-                    ),
-                    SizedBox(height: isCompact ? 12 : 16),
+                    SizedBox(height: compact ? 10 : 14),
                     Wrap(
                       alignment: WrapAlignment.spaceBetween,
                       crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 16,
-                      runSpacing: 8,
+                      spacing: 8,
+                      runSpacing: 2,
                       children: [
-                        _switchTile("😱 Страшный", scaryMode, onScaryModeChanged),
-                        _switchTile("🔊 Голос", voiceEnabled, onVoiceChanged),
+                        _switchTile('Страшный режим', scaryMode, onScaryModeChanged),
+                        _switchTile('Голос', voiceEnabled, onVoiceChanged),
                       ],
                     ),
                   ],
@@ -223,112 +398,115 @@ class IncomingCallScreen extends StatelessWidget {
   final VoidCallback onDecline;
   final VoidCallback onAccept;
 
-  Widget _callButton(IconData icon, Color color, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 64,
-        height: 64,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        child: Icon(icon, color: Colors.white, size: 32),
-      ),
+  Widget _callButton(IconData icon, Color color, String label, VoidCallback onTap) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Material(
+          color: color,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 68,
+              height: 68,
+              child: Icon(icon, color: Colors.white, size: 30),
+            ),
+          ),
+        ),
+        const SizedBox(height: 9),
+        Text(label, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final isVideo = callType == CallType.video;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final availableHeight = constraints.hasBoundedHeight
-            ? constraints.maxHeight
-            : 720.0;
-        final compact = availableHeight < 600 || constraints.maxWidth < 360;
-        final verticalPadding = compact ? 14.0 : 28.0;
-        final avatarRadius =
-            (availableHeight * 0.11).clamp(42.0, 64.0).toDouble();
-        final minContentHeight = (availableHeight - verticalPadding * 2)
-            .clamp(0.0, double.infinity)
-            .toDouble();
-
-        return Container(
-          decoration: const BoxDecoration(
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.asset('assets/john_pork_audio.jpg', fit: BoxFit.cover),
+        DecoratedBox(
+          decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0xFF202020), Colors.black],
+              colors: [
+                Colors.black.withValues(alpha: 0.25),
+                Colors.black.withValues(alpha: 0.48),
+                Colors.black.withValues(alpha: 0.92),
+              ],
+              stops: const [0, 0.48, 1],
             ),
           ),
-          child: SafeArea(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.symmetric(
-                horizontal: 24,
-                vertical: verticalPadding,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 28, 24, 34),
+          child: Column(
+            children: [
+              Text(
+                isVideo ? 'ВХОДЯЩИЙ ВИДЕОВЫЗОВ' : 'ВХОДЯЩИЙ АУДИОВЫЗОВ',
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 10,
+                  letterSpacing: 1.4,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: minContentHeight),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 480),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          isVideo ? "FaceTime видео..." : "Входящий вызов...",
-                          style: const TextStyle(color: Colors.white70),
-                          textAlign: TextAlign.center,
-                        ),
-                        SizedBox(height: compact ? 14 : 24),
-                        CircleAvatar(
-                          radius: avatarRadius,
-                          backgroundColor: Colors.white12,
-                          backgroundImage:
-                              const AssetImage("assets/john_pork_audio.jpg"),
-                        ),
-                        SizedBox(height: compact ? 14 : 20),
-                        Text(
-                          "John Pork",
-                          style: TextStyle(
-                            fontSize: compact ? 30 : 36,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          isVideo ? "FaceTime • +1 (555) PORK-01" : "мобильный",
-                          style: const TextStyle(color: Colors.white60),
-                          textAlign: TextAlign.center,
-                        ),
-                        if (isGlitching)
-                          const Padding(
-                            padding: EdgeInsets.all(20),
-                            child: Text(
-                              "ТЫ НЕ ОТВЕТИЛ В ПРОШЛЫЙ РАЗ!",
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.red,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        SizedBox(height: compact ? 24 : 48),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: [
-                            _callButton(Icons.call_end, Colors.red, onDecline),
-                            _callButton(Icons.call, Colors.green, onAccept),
-                          ],
-                        ),
-                      ],
+              const Spacer(),
+              ScaleTransition(
+                scale: Tween<double>(begin: 0.97, end: 1.03).animate(
+                  CurvedAnimation(parent: pulseController, curve: Curves.easeInOut),
+                ),
+                child: Container(
+                  width: 116,
+                  height: 116,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white54, width: 2),
+                    boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 24)],
+                    image: const DecorationImage(
+                      image: AssetImage('assets/john_pork_audio.jpg'),
+                      fit: BoxFit.cover,
                     ),
                   ),
                 ),
               ),
-            ),
+              const SizedBox(height: 22),
+              const Text(
+                'John Pork',
+                style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 5),
+              Text(
+                isVideo ? 'FaceTime • +1 (555) PORK-01' : 'Мобильный вызов',
+                style: const TextStyle(color: Colors.white70, fontSize: 13),
+                textAlign: TextAlign.center,
+              ),
+              if (isGlitching)
+                const Padding(
+                  padding: EdgeInsets.only(top: 18),
+                  child: Text(
+                    'ТЫ НЕ ОТВЕТИЛ В ПРОШЛЫЙ РАЗ!',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              const Spacer(),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _callButton(Icons.call_end, const Color(0xFFFF453A), 'Отклонить', onDecline),
+                  _callButton(Icons.call, const Color(0xFF30D158), 'Принять', onAccept),
+                ],
+              ),
+            ],
           ),
-        );
-      },
+        ),
+      ],
     );
   }
 }
@@ -460,29 +638,60 @@ class ActiveVideoCallScreen extends StatelessWidget {
   final VoidCallback onEndCall;
   final VoidCallback onFlipCamera;
 
-  Widget _callButton(IconData icon, Color color, VoidCallback onTap, {double size = 64}) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        child: Icon(icon, color: Colors.white, size: size * 0.5),
+  Widget _roundButton(IconData icon, VoidCallback onTap, {Color color = const Color(0x55303030), double size = 54}) {
+    return Material(
+      color: color,
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(width: size, height: size, child: Icon(icon, color: Colors.white, size: 23)),
       ),
     );
   }
 
-  Widget _smallButton(IconData icon, VoidCallback onTap, {bool active = false}) {
+  Widget _cameraTile(BuildContext context) {
+    final controller = cameraController;
+    final isReady = controller != null && controller.value.isInitialized;
     return GestureDetector(
-      onTap: onTap,
+      onTap: onFlipCamera,
       child: Container(
-        width: 48,
-        height: 48,
+        width: 104,
+        height: 144,
         decoration: BoxDecoration(
-          color: active ? Colors.red : Colors.white24,
-          shape: BoxShape.circle,
+          color: const Color(0xFF24262B),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white70, width: 1.2),
+          boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 16, offset: Offset(0, 5))],
         ),
-        child: Icon(icon, color: Colors.white, size: 22),
+        clipBehavior: Clip.antiAlias,
+        child: isReady
+            ? LayoutBuilder(
+                builder: (context, constraints) {
+                  final previewAspectRatio = controller.value.aspectRatio;
+                  final previewWidth = constraints.maxWidth;
+                  final previewHeight = previewWidth / previewAspectRatio;
+                  return FittedBox(
+                    fit: BoxFit.cover,
+                    clipBehavior: Clip.hardEdge,
+                    child: SizedBox(
+                      width: previewWidth,
+                      height: previewHeight,
+                      child: CameraPreview(controller),
+                    ),
+                  );
+                },
+              )
+            : const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.person, color: Colors.white54, size: 32),
+                    SizedBox(height: 6),
+                    Text('Моё видео', style: TextStyle(color: Colors.white70, fontSize: 10)),
+                  ],
+                ),
+              ),
       ),
     );
   }
@@ -490,104 +699,99 @@ class ActiveVideoCallScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Stack(
+      fit: StackFit.expand,
       children: [
-        Positioned.fill(
-          child: Image.asset("assets/john_pork_video.jpg", fit: BoxFit.cover),
-        ),
-        if (isGlitching)
-          Positioned.fill(
-            child: Container(color: Colors.red.withValues(alpha: 0.4)),
-          ),
-        Positioned(
-          right: 16,
-          top: 16,
-          child: GestureDetector(
-            onTap: onFlipCamera,
-            child: Container(
-              width: 110,
-              height: 150,
-              decoration: BoxDecoration(
-                color: Colors.black,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white30),
-                boxShadow: const [BoxShadow(blurRadius: 10, color: Colors.black54)],
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: cameraController != null && cameraController!.value.isInitialized
-                  ? CameraPreview(cameraController!)
-                  : Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(Icons.videocam_off, color: Colors.white54, size: 20),
-                          const SizedBox(height: 4),
-                          const Text("Камера", style: TextStyle(fontSize: 10, color: Colors.white54)),
-                        ],
-                      ),
-                    ),
+        Image.asset('assets/john_pork_audio.jpg', fit: BoxFit.cover),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0x44000000), Colors.transparent, Color(0xDD000000)],
+              stops: [0, 0.42, 1],
             ),
           ),
         ),
+        if (isGlitching) ColoredBox(color: Colors.redAccent.withValues(alpha: 0.28)),
         Positioned(
-          top: 36,
-          left: 16,
+          left: 20,
+          top: 22,
+          right: 132,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text("FaceTime • ${_formatCallTime(seconds)}",
-                  style: const TextStyle(color: Colors.white70, fontSize: 13)),
+              const Text(
+                'John Pork',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'FaceTime • ${_formatCallTime(seconds)}',
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
               if (isRecording)
-                Row(
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
-                    ),
-                    const SizedBox(width: 4),
-                    const Text("REC", style: TextStyle(color: Colors.red, fontSize: 11)),
-                  ],
+                const Padding(
+                  padding: EdgeInsets.only(top: 7),
+                  child: Row(
+                    children: [
+                      Icon(Icons.fiber_manual_record, color: Colors.red, size: 10),
+                      SizedBox(width: 5),
+                      Text('REC', style: TextStyle(color: Colors.red, fontSize: 10, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
                 ),
               if (isGlitching)
-                const Text("Я ВИЖУ ТЕБЯ",
-                    style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+                const Text('Я ВИЖУ ТЕБЯ', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
             ],
           ),
         ),
+        Positioned(top: 18, right: 14, child: _cameraTile(context)),
+        if (currentPhrase.isNotEmpty)
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 118,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.58),
+                borderRadius: BorderRadius.circular(17),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+              ),
+              child: Text(
+                currentPhrase,
+                style: const TextStyle(fontSize: 12, color: Colors.white),
+                textAlign: TextAlign.center,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
         Positioned(
-          bottom: 120,
           left: 16,
           right: 16,
+          bottom: 22,
           child: Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             decoration: BoxDecoration(
-              color: Colors.black54,
-              borderRadius: BorderRadius.circular(12),
+              color: const Color(0xCC202126),
+              borderRadius: BorderRadius.circular(34),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
             ),
             child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Icon(Icons.record_voice_over, size: 16, color: Colors.pinkAccent),
-                const SizedBox(width: 8),
-                Expanded(child: Text(currentPhrase, style: const TextStyle(fontSize: 13))),
+                _roundButton(
+                  isRecording ? Icons.stop : Icons.fiber_manual_record,
+                  onToggleRecording,
+                  color: isRecording ? const Color(0xFFFF453A) : const Color(0x55404040),
+                ),
+                _roundButton(Icons.call_end, onEndCall, color: const Color(0xFFFF453A), size: 64),
+                _roundButton(Icons.cameraswitch, onFlipCamera),
               ],
             ),
-          ),
-        ),
-        Positioned(
-          bottom: 24,
-          left: 0,
-          right: 0,
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              _smallButton(
-                isRecording ? Icons.stop : Icons.fiber_manual_record,
-                onToggleRecording,
-                active: isRecording,
-              ),
-              _callButton(Icons.call_end, Colors.red, onEndCall),
-              _smallButton(Icons.cameraswitch, onFlipCamera),
-            ],
           ),
         ),
       ],
