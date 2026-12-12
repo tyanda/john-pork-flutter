@@ -362,7 +362,7 @@ class _HomeScreenState extends State<HomeScreen>
       if (scaryMode && seconds == 12) triggerGlitch();
     });
     await Future.delayed(const Duration(milliseconds: 600));
-    if (!mounted || callState != CallState.active) return;
+    if (!mounted || _isAppPaused || callState != CallState.active) return;
     _startPhraseLoop();
   }
 
@@ -395,6 +395,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _endingCall = false;
 
   void _startPhraseLoop() {
+    if (!mounted || _isAppPaused || callState != CallState.active) return;
     final generation = ++_phraseLoopGeneration;
     unawaited(_runPhraseLoop(generation));
   }
@@ -406,9 +407,15 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _runPhraseLoop(int generation) async {
-    while (mounted && callState == CallState.active && generation == _phraseLoopGeneration) {
+    while (mounted &&
+        !_isAppPaused &&
+        callState == CallState.active &&
+        generation == _phraseLoopGeneration) {
       await speakNext();
-      if (!mounted || callState != CallState.active || generation != _phraseLoopGeneration) {
+      if (!mounted ||
+          _isAppPaused ||
+          callState != CallState.active ||
+          generation != _phraseLoopGeneration) {
         return;
       }
       await Future<void>.delayed(const Duration(milliseconds: 700));
