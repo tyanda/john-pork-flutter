@@ -557,7 +557,10 @@ class _HomeScreenState extends State<HomeScreen>
     }
     final controller = cameraController;
     if (controller != null && _cameraWasActiveBeforePause) {
-      if (!kIsWeb &&
+      if (_cameraInitializing) {
+        // The in-flight camera operation owns this controller and will dispose
+        // it after initialize completes if the app is still paused or detached.
+      } else if (!kIsWeb &&
           (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS)) {
         unawaited(controller.pausePreview().catchError((Object error) {
@@ -680,9 +683,11 @@ class _HomeScreenState extends State<HomeScreen>
     shakeController.dispose();
     final controller = cameraController;
     cameraController = null;
-    if (controller != null) {
+    if (controller != null && !_cameraInitializing) {
       unawaited(_runCleanupStep("Dispose camera", controller.dispose));
     }
+    // When initialization or a camera switch is in flight, that operation
+    // remains responsible for disposing its controller after its await point.
     unawaited(_runCleanupStep("Dispose TTS", () async {
       await _ttsInitialization;
       await tts.stop();
