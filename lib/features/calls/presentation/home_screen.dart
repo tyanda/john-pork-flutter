@@ -12,6 +12,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../application/call_lifecycle_guard.dart';
 import '../application/camera_lifecycle_state.dart';
+import '../application/camera_operation_queue.dart';
 import '../application/call_recording_service.dart';
 import '../application/call_speech_service.dart';
 import '../data/audio_recorder_engine.dart';
@@ -55,6 +56,7 @@ class _HomeScreenState extends State<HomeScreen>
   final Map<String, int> _activeRecordingShares = {};
   final Set<String> _pendingRecordingReleases = {};
   final CallLifecycleGuard _lifecycle = CallLifecycleGuard();
+  final CameraOperationQueue _cameraOperations = CameraOperationQueue();
   CameraLifecycleState _cameraLifecycleState({int? availableCameraCount}) =>
       CameraLifecycleState(
         mounted: mounted,
@@ -188,6 +190,20 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<void> _runCameraPreviewAction(
+    CameraController controller,
+    Future<void> Function() action,
+  ) {
+    return _cameraOperations.enqueue(() async {
+      if (!mounted ||
+          !identical(cameraController, controller) ||
+          !controller.value.isInitialized) {
+        return;
+      }
+      await action();
+    });
+  }
+
   void _finishCameraOperation() {
     _cameraInitializing = false;
     if (!_cameraRestartRequested) return;
@@ -213,6 +229,11 @@ class _HomeScreenState extends State<HomeScreen>
     cameraController = null;
     try {
       if (previousController != null) {
+        await _cameraOperations.waitUntilIdle();
+        if (!_cameraLifecycleState().shouldKeepController ||
+            cameraGeneration != _appLifecycleGeneration) {
+          return;
+        }
         await _runCleanupStep("Previous camera dispose", previousController.dispose);
       }
       if (!_cameraLifecycleState().shouldKeepController ||
@@ -571,7 +592,7 @@ class _HomeScreenState extends State<HomeScreen>
       } else if (!kIsWeb &&
           (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS)) {
-        unawaited(controller.pausePreview().catchError((Object error) {
+        unawaited(_runCameraPreviewAction(controller, controller.pausePreview).catchError((Object error) {
           debugPrint("Camera pause failed: $error");
         }));
       } else {
@@ -616,9 +637,16 @@ class _HomeScreenState extends State<HomeScreen>
       final isMobile = !kIsWeb &&
           (defaultTargetPlatform == TargetPlatform.android ||
               defaultTargetPlatform == TargetPlatform.iOS);
-      if (isMobile && cameraController?.value.isInitialized == true) {
+      final mobileController = cameraController;
+      if (isMobile && mobileController?.value.isInitialized == true) {
         try {
-          await cameraController!.resumePreview();
+          await _runCameraPreviewAction(
+            mobileController,
+            mobileController.resumePreview,
+          );
+          if (!_cameraLifecycleState().controllerInitialized) {
+            await initCamera();
+          }
         } catch (error) {
           debugPrint("Camera resume failed: $error");
           await initCamera();
@@ -708,7 +736,9 @@ class _HomeScreenState extends State<HomeScreen>
     final controller = cameraController;
     cameraController = null;
     if (controller != null && !_cameraInitializing) {
-      unawaited(_runCleanupStep("Dispose camera", controller.dispose));
+      unawaited(_cameraOperations.enqueue(
+        () => _runCleanupStep("Dispose camera", controller.dispose),
+      ));
     }
     // When initialization or a camera switch is in flight, that operation
     // remains responsible for disposing its controller after its await point.
