@@ -65,6 +65,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _recordingWasActiveBeforePause = false;
   bool _pendingRecordingNotice = false;
   bool _isAppPaused = false;
+  int _appLifecycleGeneration = 0;
   int _phraseLoopGeneration = 0;
   int _speechRequestId = 0;
   Future<void> _speechQueue = Future<void>.value();
@@ -286,6 +287,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (_recordingBusy) return;
 
     _recordingBusy = true;
+    final lifecycleGeneration = _appLifecycleGeneration;
     try {
       final timestamp = DateTime.now().millisecondsSinceEpoch;
       late final String path;
@@ -298,17 +300,32 @@ class _HomeScreenState extends State<HomeScreen>
         config = const RecordConfig(encoder: AudioEncoder.wav);
       } else {
         final permission = await Permission.microphone.request();
-        if (!mounted || _isAppPaused || !permission.isGranted) return;
+        if (!mounted ||
+            _isAppPaused ||
+            lifecycleGeneration != _appLifecycleGeneration ||
+            !permission.isGranted) {
+          return;
+        }
 
         final directory = await getTemporaryDirectory();
-        if (!mounted || _isAppPaused) return;
+        if (!mounted ||
+            _isAppPaused ||
+            lifecycleGeneration != _appLifecycleGeneration) {
+          return;
+        }
         path = "${directory.path}/john_pork_$timestamp.m4a";
         config = const RecordConfig();
       }
 
-      if (!mounted || _isAppPaused) return;
+      if (!mounted ||
+          _isAppPaused ||
+          lifecycleGeneration != _appLifecycleGeneration) {
+        return;
+      }
       await audioRecorder.start(config, path: path);
-      if (!mounted || _isAppPaused) {
+      if (!mounted ||
+          _isAppPaused ||
+          lifecycleGeneration != _appLifecycleGeneration) {
         // The recorder may finish starting after the app has been paused.
         // Stop immediately rather than recording in the background.
         await audioRecorder.stop();
@@ -576,6 +593,7 @@ class _HomeScreenState extends State<HomeScreen>
   void _handleAppPaused() {
     if (_isAppPaused) return;
     _isAppPaused = true;
+    _appLifecycleGeneration++;
     _cameraWasActiveBeforePause = callState == CallState.active &&
         callType == CallType.video &&
         (cameraController?.value.isInitialized == true || _cameraInitializing);
@@ -692,6 +710,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (_detaching) return;
     _detaching = true;
     _isAppPaused = true;
+    _appLifecycleGeneration++;
     _cameraRestartRequested = false;
 
     _stopPhraseLoop();
@@ -726,6 +745,7 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _isAppPaused = true;
+    _appLifecycleGeneration++;
     _cameraRestartRequested = false;
     _speechRequestId++;
     incomingTimer?.cancel();
