@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'features/calls/application/call_lifecycle_guard.dart';
+import 'features/calls/application/camera_lifecycle_state.dart';
 import 'features/calls/application/call_recording_service.dart';
 import 'features/calls/data/audio_recorder_engine.dart';
 import 'features/calls/application/call_speech_service.dart';
@@ -68,6 +69,17 @@ class _HomeScreenState extends State<HomeScreen>
   bool _recordingWasActiveBeforePause = false;
   bool _pendingRecordingNotice = false;
   final CallLifecycleGuard _lifecycle = CallLifecycleGuard();
+  CameraLifecycleState _cameraLifecycleState({int? availableCameraCount}) =>
+      CameraLifecycleState(
+        mounted: mounted,
+        paused: _isAppPaused,
+        endingCall: _endingCall,
+        activeCall: callState == CallState.active,
+        videoCall: callType == CallType.video,
+        cameraInitializing: _cameraInitializing,
+        controllerInitialized: cameraController?.value.isInitialized == true,
+        availableCameraCount: availableCameraCount ?? _cameras.length,
+      );
   bool get _isAppPaused => _lifecycle.isPaused;
   int get _appLifecycleGeneration => _lifecycle.generation;
   int _phraseLoopGeneration = 0;
@@ -132,26 +144,24 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> initCamera() async {
-    if (!mounted ||
-        _isAppPaused ||
-        _endingCall ||
-        callState != CallState.active ||
-        callType != CallType.video) {
+    final initialState = _cameraLifecycleState();
+    if (!initialState.callAllowsCamera || initialState.controllerInitialized) {
       return;
     }
-    if (cameraController?.value.isInitialized == true) return;
-    if (_cameraInitializing) {
+    if (initialState.cameraInitializing) {
       _cameraRestartRequested = true;
       return;
     }
+    if (!initialState.canInitialize) return;
 
+    final cameraGeneration = _appLifecycleGeneration;
     _cameraInitializing = true;
     CameraController? controller;
     try {
       // Enumerate cameras only when a video call is accepted.
       _cameras = await availableCameras();
-      if (!mounted || _isAppPaused || _endingCall ||
-          callState != CallState.active || callType != CallType.video ||
+      if (!_cameraLifecycleState().callAllowsCamera ||
+          cameraGeneration != _appLifecycleGeneration ||
           _cameras.isEmpty) {
         return;
       }
@@ -169,8 +179,8 @@ class _HomeScreenState extends State<HomeScreen>
       cameraController = controller;
       await controller.initialize();
 
-      if (mounted && !_isAppPaused && !_endingCall &&
-          callState == CallState.active) {
+      if (_cameraLifecycleState().shouldKeepController &&
+          cameraGeneration == _appLifecycleGeneration) {
         setState(() {});
       } else {
         await _runCleanupStep("Camera dispose after initialization", controller.dispose);
@@ -197,27 +207,16 @@ class _HomeScreenState extends State<HomeScreen>
     if (!_cameraRestartRequested) return;
 
     _cameraRestartRequested = false;
-    if (mounted &&
-        !_isAppPaused &&
-        callState == CallState.active &&
-        !_endingCall &&
-        callType == CallType.video &&
-        cameraController?.value.isInitialized != true) {
+    if (_cameraLifecycleState().canInitialize) {
       unawaited(initCamera());
     }
   }
 
   Future<void> flipCamera() async {
-    if (!mounted ||
-        _isAppPaused ||
-        _endingCall ||
-        callState != CallState.active ||
-        callType != CallType.video ||
-        _cameraInitializing ||
-        _cameras.length < 2) {
-      return;
-    }
+    final initialState = _cameraLifecycleState();
+    if (!initialState.canSwitch) return;
 
+    final cameraGeneration = _appLifecycleGeneration;
     _cameraInitializing = true;
     // Cycle by device index rather than lens direction. Some platform
     // implementations (notably Windows) do not distinguish front/back lenses.
@@ -230,8 +229,8 @@ class _HomeScreenState extends State<HomeScreen>
       if (previousController != null) {
         await _runCleanupStep("Previous camera dispose", previousController.dispose);
       }
-      if (!mounted || _isAppPaused || _endingCall ||
-          callState != CallState.active || callType != CallType.video) {
+      if (!_cameraLifecycleState().shouldKeepController ||
+          cameraGeneration != _appLifecycleGeneration) {
         return;
       }
 
@@ -243,8 +242,8 @@ class _HomeScreenState extends State<HomeScreen>
       cameraController = nextController;
       await nextController.initialize();
 
-      if (mounted && !_isAppPaused && !_endingCall &&
-          callState == CallState.active) {
+      if (_cameraLifecycleState().shouldKeepController &&
+          cameraGeneration == _appLifecycleGeneration) {
         _cameraIndex = nextCameraIndex;
         setState(() {});
       } else {
