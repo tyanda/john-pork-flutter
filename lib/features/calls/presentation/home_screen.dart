@@ -146,6 +146,13 @@ class _HomeScreenState extends State<HomeScreen>
     _cameraInitializing = true;
     CameraController? controller;
     try {
+      // Wait until an old preview/dispose request has released the platform camera.
+      await _cameraOperations.waitUntilIdle();
+      if (!_cameraLifecycleState().callAllowsCamera ||
+          cameraGeneration != _appLifecycleGeneration) {
+        return;
+      }
+
       // Enumerate cameras only when a video call is accepted.
       _cameras = await availableCameras();
       if (!_cameraLifecycleState().callAllowsCamera ||
